@@ -23,7 +23,7 @@ function codeConflict(code: string, pharmacies: { id: string; code?: string }[],
 }
 
 interface ServiceRow { id: string; name: string; description: string; active: boolean }
-interface RuleRow { id: string; kind: string; label: string; mode: string; amount: number; percentBase: string | null; deliveryType: string | null; active: boolean }
+interface RuleRow { id: string; kind: string; label: string; mode: string; amount: number; percentBase: string | null; deliveryType: string | null; serviceId?: string | null; active: boolean }
 interface RiderRow { id: string; name: string; phone: string; vehicle: string; notes: string; active: boolean }
 
 function percentBaseLabel(base: string | null | undefined) {
@@ -36,13 +36,15 @@ function percentBaseLabel(base: string | null | undefined) {
       return 'service'
     case 'PRODUCT_AND_DELIVERY':
       return 'products + delivery'
+    case 'SUBTOTAL_BEFORE_BFP':
+      return 'order total before BFP'
     default:
       return 'selected base'
   }
 }
 
 function feeSummary(fee: Pick<PharmacyFee, 'label' | 'kind' | 'mode' | 'amount' | 'percentBase' | 'deliveryType'>) {
-  const kind = fee.kind === 'DELIVERY' ? 'Delivery' : fee.kind === 'SERVICE' ? 'Service' : fee.kind
+  const kind = fee.kind === 'DELIVERY' ? 'Delivery' : fee.kind === 'SERVICE' ? 'Service' : fee.kind === 'BFP' ? 'BFP (extra charge)' : fee.kind
   const amount =
     fee.mode === 'PERCENT'
       ? `${fee.amount}% of ${percentBaseLabel(fee.percentBase)}`
@@ -84,7 +86,7 @@ export function PharmaciesPage() {
   const [rules, setRules] = useState<RuleRow[]>([])
   const [riders, setRiders] = useState<RiderRow[]>([])
   const [serviceName, setServiceName] = useState('')
-  const [rule, setRule] = useState({ kind: 'DELIVERY', label: '', mode: 'FIXED', amount: '0', percentBase: 'PRODUCT_SUBTOTAL', deliveryType: 'standard' })
+  const [rule, setRule] = useState({ kind: 'DELIVERY', label: '', mode: 'FIXED', amount: '0', percentBase: 'PRODUCT_SUBTOTAL', deliveryType: 'standard', serviceId: '' })
   const [riderForm, setRiderForm] = useState({ name: '', phone: '', vehicle: 'Bike', notes: '' })
   const [storeQuery, setStoreQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<StoreStatus | 'all'>('all')
@@ -305,11 +307,12 @@ export function PharmaciesPage() {
             ) : (
               rules.map((item) => {
                 const summary = feeSummary(item)
+                const linked = item.serviceId ? services.find((service) => service.id === item.serviceId) : null
                 return (
                   <div className="fee-row" key={item.id}>
                     <div>
                       <strong>{summary.label}</strong>
-                      <p className="sub">{summary.kind}{summary.delivery}</p>
+                      <p className="sub">{summary.kind}{summary.delivery}{linked ? ` · for ${linked.name}` : ''}</p>
                     </div>
                     <div className="btn-row">
                       <b className={item.mode === 'PERCENT' ? 'fee-percent' : ''}>{summary.amount}</b>
@@ -380,9 +383,22 @@ export function PharmaciesPage() {
               <select value={rule.kind} onChange={(event) => setRule({ ...rule, kind: event.target.value })}>
                 <option value="DELIVERY">Delivery</option>
                 <option value="SERVICE">Service</option>
-                <option value="BFP">BFP</option>
+                <option value="BFP">BFP (extra charge)</option>
               </select>
             </label>
+            {rule.kind === 'SERVICE' ? (
+              <label className="field">For which service (optional)
+                <select value={rule.serviceId} onChange={(event) => setRule({ ...rule, serviceId: event.target.value })}>
+                  <option value="">All orders (no specific service)</option>
+                  {services.map((service) => (
+                    <option key={service.id} value={service.id}>{service.name}</option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+            {rule.kind === 'BFP' ? (
+              <p className="sub">BFP is an extra charge added to the order total after delivery and service. Example: products 2,000 + BFP 50 = 2,050. Cancelled orders are not counted.</p>
+            ) : null}
             <label className="field">Mode
               <select value={rule.mode} onChange={(event) => setRule({ ...rule, mode: event.target.value })}>
                 <option value="FIXED">Fixed amount</option>
@@ -429,6 +445,7 @@ export function PharmaciesPage() {
                       amount: Number(rule.amount),
                       percentBase: rule.mode === 'PERCENT' ? rule.percentBase : null,
                       deliveryType: rule.kind === 'DELIVERY' && rule.deliveryType ? rule.deliveryType : null,
+                      serviceId: rule.kind === 'SERVICE' && rule.serviceId ? rule.serviceId : null,
                     }),
                   }).then(async () => {
                     setRule({ ...rule, label: '' })

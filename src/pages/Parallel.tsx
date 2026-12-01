@@ -10,7 +10,7 @@ const tile = { border: '1px solid rgba(128,128,128,0.25)', borderRadius: 12, pad
  * BFP rules per store are shown too, so the extra charge can be checked in one place.
  */
 export function ParallelPage() {
-  const { snapshot } = useDashboard()
+  const { snapshot, openStore, setPharmacyOpen, updatePharmacy } = useDashboard()
   const data = snapshot!
 
   const rows = useMemo(() => {
@@ -65,7 +65,7 @@ export function ParallelPage() {
                 <thead>
                   <tr>
                     <th>Pharmacy</th><th>Status</th><th>Orders</th><th>Cancelled</th><th>Sales</th><th>Share</th>
-                    <th>BFP collected</th><th>Medicines</th><th>Low stock</th><th>Out of stock</th><th>Rx waiting</th>
+                    <th>BFP collected</th><th>Medicines</th><th>Low stock</th><th>Out of stock</th><th>Rx waiting</th><th>Manage</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -82,6 +82,20 @@ export function ParallelPage() {
                       <td>{row.lowStock}</td>
                       <td>{row.outOfStock}</td>
                       <td>{row.pendingRx}</td>
+                      <td>
+                        <div className="btn-row">
+                          <button className="btn-soft" type="button" onClick={() => openStore(row.store.id, 'orders')}>Orders</button>
+                          <button className="btn-soft" type="button" onClick={() => openStore(row.store.id, 'pharmacies')}>BFP & fees</button>
+                          <button className="btn-soft" type="button" onClick={() => void setPharmacyOpen(row.store.id, !row.store.isOpen)}>
+                            {row.store.isOpen ? 'Close store' : 'Open store'}
+                          </button>
+                          {row.store.status === 'paused' ? (
+                            <button className="btn-soft" type="button" onClick={() => void updatePharmacy(row.store.id, { status: 'active', acceptingOrders: true })}>Resume</button>
+                          ) : (
+                            <button className="btn-soft" type="button" onClick={() => void updatePharmacy(row.store.id, { status: 'paused', acceptingOrders: false })}>Pause orders</button>
+                          )}
+                        </div>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -111,6 +125,19 @@ export function ParallelPage() {
                 </div>
               ))}
             </div>
+          </article>
+          <article className="card mt">
+            <h2>Business rules</h2>
+            <h3>Parallel</h3>
+            <p className="sub">
+              Side-by-side view of all pharmacies for the admin. It shows orders, sales, stock and prescriptions waiting per store.
+              Cancelled orders are not counted. From the Manage column the admin can open a store's orders, set its BFP and fees, close or open the store, and pause or resume orders.
+            </p>
+            <h3 style={{ marginTop: 12 }}>BFP</h3>
+            <p className="sub">
+              BFP is an extra charge added to the order total. The admin sets it per store in Pharmacies, under Delivery and fees,
+              as a fixed amount or a percent. Example: products 2,000 + BFP 50 = 2,050. BFP on a cancelled order is not counted.
+            </p>
           </article>
         </>
       )}

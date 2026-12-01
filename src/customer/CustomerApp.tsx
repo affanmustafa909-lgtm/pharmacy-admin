@@ -1,5 +1,16 @@
 import { useEffect, useMemo, useState } from 'react'
 import { API_BASE } from '../services/http'
+import {
+  AddressesSection,
+  FavoritesSection,
+  ReminderWatcher,
+  RemindersSection,
+  SavedAddressPicker,
+  TrackOrder,
+  loadFavoriteIds,
+  setFavorite,
+  type FavoriteItem,
+} from './WebParity'
 
 const TOKEN_KEY = 'hera-customer-token'
 const USER_KEY = 'hera-customer-user'
@@ -22,6 +33,9 @@ interface CustomerOrder {
   paymentLabel: string
   createdAt: string
   itemCount: number
+  paymentStatus?: string
+  refundAmount?: number
+  refundReason?: string
 }
 
 interface StoreItem {
@@ -59,8 +73,8 @@ interface MyPrescription {
 }
 
 type CartLine = { product: ProductItem; quantity: number }
-type Tab = 'medicines' | 'cart' | 'orders' | 'prescriptions' | 'complaints'
-type Quote = { total: number; productSubtotal: number; deliveryCharge: number; serviceCharge: number; bfpCharge: number; discount: number; etaMinutes?: number }
+type Tab = 'medicines' | 'cart' | 'orders' | 'prescriptions' | 'complaints' | 'addresses' | 'favorites' | 'reminders'
+type Quote = { total: number; productSubtotal: number; deliveryCharge: number; serviceCharge: number; bfpCharge: number; discount: number; etaMinutes?: number; lines?: { kind: string; label: string; amount: number }[] }
 
 class ApiError extends Error {
   status: number
@@ -331,6 +345,8 @@ export function CustomerApp() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [refreshKey, setRefreshKey] = useState(0)
+  const [favIds, setFavIds] = useState<string[]>([])
+  const [trackNumber, setTrackNumber] = useState('')
 
   // Prescriptions
   const [rxList, setRxList] = useState<MyPrescription[]>([])
@@ -448,6 +464,40 @@ export function CustomerApp() {
       if (found) return prev.map(l => (l.product.id === product.id ? { ...l, quantity: l.quantity + 1 } : l))
       return [...prev, { product, quantity: 1 }]
     })
+  }
+
+  useEffect(() => {
+    loadFavoriteIds().then(setFavIds).catch(() => setFavIds([]))
+  }, [])
+
+  async function toggleFavorite(productId: string) {
+    const on = !favIds.includes(productId)
+    try {
+      await setFavorite(productId, on)
+      setFavIds(prev => (on ? [...prev, productId] : prev.filter(id => id !== productId)))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update favorites')
+    }
+  }
+
+  function addFavoriteToCart(item: FavoriteItem) {
+    if (item.storeId !== storeId) {
+      if (cart.length > 0 && !window.confirm('This medicine is from another store. Your cart will be emptied. Continue?')) return
+      setCart([])
+      setStoreId(item.storeId)
+    }
+    addToCart({
+      id: item.productId,
+      storeId: item.storeId,
+      name: item.name,
+      brand: item.brand,
+      strength: item.strength,
+      price: item.price,
+      unitLabel: item.unitLabel,
+      stock: item.stock,
+      rxRequired: item.rxRequired,
+    })
+    setNotice(`${item.name} added to cart`)
   }
 
   function changeQty(id: string, delta: number) {
@@ -596,12 +646,16 @@ export function CustomerApp() {
         <button onClick={logout} style={btn}>Logout</button>
       </header>
 
+      <ReminderWatcher />
       <nav style={{ display: 'flex', gap: 10, margin: '10px 0 20px' }}>
         {tabBtn('medicines', 'Medicines')}
         {tabBtn('cart', `Cart (${cartCount})`)}
         {tabBtn('orders', 'My Orders')}
         {tabBtn('prescriptions', 'Prescriptions')}
         {tabBtn('complaints', 'Complaints')}
+        {tabBtn('favorites', `Favorites (${favIds.length})`)}
+        {tabBtn('addresses', 'Addresses')}
+        {tabBtn('reminders', 'Reminders')}
       </nav>
 
       {loading && <p>Loading...</p>}
@@ -630,9 +684,14 @@ export function CustomerApp() {
                   {p.rxRequired ? ' • Prescription required' : ''}
                 </p>
               </div>
-              <button onClick={() => addToCart(p)} disabled={soldOut(p)} style={green}>
-                {soldOut(p) ? soldLabel(p) : 'Add to cart'}
-              </button>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button onClick={() => void toggleFavorite(p.id)} style={{ ...btn, background: '#fff', border: '1px solid #cfd6d1', color: favIds.includes(p.id) ? '#c62828' : '#555' }} title="Favorite">
+                  {favIds.includes(p.id) ? '♥ Saved' : '♡ Save'}
+                </button>
+                <button onClick={() => addToCart(p)} disabled={soldOut(p)} style={green}>
+                  {soldOut(p) ? soldLabel(p) : 'Add to cart'}
+                </button>
+              </div>
             </article>
           ))}
         </section>
@@ -679,7 +738,11 @@ export function CustomerApp() {
                 </label>
               </p>
               {deliveryType !== 'pickup' && (
-                <input value={address} onChange={e => setAddress(e.target.value)} placeholder="Delivery address" style={{ width: '100%', padding: 12, margin: '8px 0 12px' }} />
+                <>
+                <input value={address} onChange={e => setAddress(e.target.value)} placeholder="Delivery address" style={{ width: '100%', padding: 12, margin: '8px 0 4px' }} />
+                <SavedAddressPicker current={address} onPick={setAddress} />
+                <div style={{ height: 12 }} />
+                </>
               )}
               <p>
                 <input
@@ -703,9 +766,19 @@ export function CustomerApp() {
               {quote ? (
                 <div>
                   <p style={{ margin: '4px 0' }}>Products: ${quote.productSubtotal.toFixed(2)}</p>
-                  <p style={{ margin: '4px 0' }}>Delivery: ${quote.deliveryCharge.toFixed(2)}</p>
-                  <p style={{ margin: '4px 0' }}>Service: ${quote.serviceCharge.toFixed(2)}</p>
-                  {quote.bfpCharge > 0 && <p style={{ margin: '4px 0' }}>BFP: ${quote.bfpCharge.toFixed(2)}</p>}
+                  {(['DELIVERY', 'SERVICE', 'BFP'] as const).map((kind) => {
+                    const items = (quote.lines ?? []).filter((line) => line.kind === kind)
+                    const name = kind === 'DELIVERY' ? 'Delivery' : kind === 'SERVICE' ? 'Service charge' : 'BFP (extra charge)'
+                    if (items.length === 0) {
+                      return kind === 'BFP' ? null : <p key={kind} style={{ margin: '4px 0' }}>{name}: ${(kind === 'DELIVERY' ? quote.deliveryCharge : quote.serviceCharge).toFixed(2)}</p>
+                    }
+                    return items.map((line, index) => (
+                      <p key={`${kind}${index}`} style={{ margin: '4px 0' }}>
+                        {name}: ${line.amount.toFixed(2)}
+                        <br /><small style={{ opacity: 0.7 }}>{line.label}{kind === 'BFP' ? ' · extra charge added by the pharmacy to your order total' : ''}</small>
+                      </p>
+                    ))
+                  })}
                   {quote.discount > 0 && <p style={{ margin: '4px 0', color: '#1f7a4d' }}>Discount: -${quote.discount.toFixed(2)}</p>}
                   <p><strong>Total: ${quote.total.toFixed(2)}</strong></p>
                 </div>
@@ -723,6 +796,7 @@ export function CustomerApp() {
       {tab === 'orders' && !loading && (
         <section>
           {orders.length === 0 && <p>You have not placed any orders yet.</p>}
+          {trackNumber && <TrackOrder number={trackNumber} onClose={() => setTrackNumber('')} />}
           {orders.map(order => (
             <article key={order.id} style={card}>
               <h3>Order #{order.id}</h3>
@@ -732,16 +806,33 @@ export function CustomerApp() {
               <p>Status: {order.status}</p>
               <p>Delivery: {order.deliveryType}</p>
               <p>Payment: {order.paymentLabel}</p>
-              <p>{new Date(order.createdAt).toLocaleString()}</p>
-              {order.status === 'placed' && (
-                <button onClick={() => cancelOrder(order.id)} style={btn}>Cancel order</button>
+              {(order.refundAmount ?? 0) > 0 && (
+                <p style={{ background: '#fff4e0', padding: 10, borderRadius: 8, margin: '8px 0' }}>
+                  <strong>{order.paymentStatus === 'refunded' ? 'Fully refunded' : 'Partially refunded'}: ${Number(order.refundAmount).toFixed(2)} of ${order.total.toFixed(2)}</strong>
+                  {order.refundReason ? <><br />{order.refundReason}</> : null}
+                </p>
               )}
+              <p>{new Date(order.createdAt).toLocaleString()}</p>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button onClick={() => setTrackNumber(order.id)} style={green}>Track order</button>
+                {order.status === 'placed' && (
+                  <button onClick={() => cancelOrder(order.id)} style={btn}>Cancel order</button>
+                )}
+              </div>
             </article>
           ))}
         </section>
       )}
 
       {tab === 'complaints' && !loading && <ComplaintsSection orders={orders} />}
+
+      {tab === 'favorites' && !loading && (
+        <FavoritesSection onAdd={addFavoriteToCart} onChanged={() => loadFavoriteIds().then(setFavIds).catch(() => undefined)} />
+      )}
+
+      {tab === 'addresses' && !loading && <AddressesSection />}
+
+      {tab === 'reminders' && !loading && <RemindersSection />}
 
       {tab === 'prescriptions' && !loading && (
         <section>
