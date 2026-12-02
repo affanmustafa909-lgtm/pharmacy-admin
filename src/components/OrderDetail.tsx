@@ -1,6 +1,8 @@
+import { useEffect, useState } from 'react'
 import { Modal } from './Modal'
 import { formatWhen, isPickupOrder, money, orderFlowStatuses, orderLabel } from '../lib/format'
 import { useDashboard } from '../context/DashboardContext'
+import { apiFetch } from '../services/http'
 import type { AdminOrder, OrderStatus } from '../types'
 
 function nextActions(order: AdminOrder): { label: string; status: OrderStatus }[] {
@@ -30,9 +32,52 @@ function nextActions(order: AdminOrder): { label: string; status: OrderStatus }[
   }
 }
 
+type RiderOption = {
+  id: string
+  name: string
+  active: boolean
+  approvalStatus?: string
+  vehicle?: string
+}
+
+function isCodOrder(order: AdminOrder) {
+  const label = String(order.paymentLabel ?? '').trim().toLowerCase()
+  return label === 'cash on delivery' || label === 'cod' || label === 'cash'
+}
+
 export function OrderDetail({ order, onClose }: { order: AdminOrder | null; onClose: () => void }) {
-  const { updateOrderStatus } = useDashboard()
+  const { updateOrderStatus, assignOrderRider, notify } = useDashboard()
   const actions = order ? nextActions(order) : []
+  const [riders, setRiders] = useState<RiderOption[]>([])
+  const [selectedRiderId, setSelectedRiderId] = useState('')
+  const [assigning, setAssigning] = useState(false)
+
+  useEffect(() => {
+    setSelectedRiderId('')
+    setRiders([])
+    if (!order?.pharmacyId || isPickupOrder(order) || order.status !== 'placed') return
+    let cancelled = false
+    void apiFetch(`/admin/riders?storeId=${encodeURIComponent(order.pharmacyId)}`)
+      .then((payload) => {
+        if (cancelled) return
+        const list = ((payload as { riders?: RiderOption[] }).riders || []).filter(
+          (rider) => rider.active && (rider.approvalStatus ? rider.approvalStatus === 'approved' : true),
+        )
+        setRiders(list)
+      })
+      .catch(() => {
+        if (!cancelled) notify('Could not load riders for this pharmacy')
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [order?.id, order?.pharmacyId, order?.status, order?.deliveryType, notify])
+
+  const canAssign =
+    order &&
+    !isPickupOrder(order) &&
+    order.status === 'placed' &&
+    riders.length > 0
 
   return (
     <Modal
@@ -86,12 +131,35 @@ export function OrderDetail({ order, onClose }: { order: AdminOrder | null; onCl
                 </b>
               </div>
               <div className="profile-stat">
+                <span>Rider</span>
+                <b>{order.riderName || (isPickupOrder(order) ? 'N/A (pickup)' : 'Unassigned')}</b>
+              </div>
+              <div className="profile-stat">
                 <span>Payment</span>
                 <b>
                   {order.paymentLabel || order.paymentStatus || '—'}
                   {order.paymentStatus ? ` · ${order.paymentStatus}` : ''}
                 </b>
               </div>
+              {isCodOrder(order) ? (
+                <>
+                  <div className="profile-stat">
+                    <span>COD expected</span>
+                    <b>{money(order.codExpectedAmount ?? order.total)}</b>
+                  </div>
+                  <div className="profile-stat">
+                    <span>COD collected</span>
+                    <b>
+                      {order.codCollectedAmount != null
+                        ? `${money(order.codCollectedAmount)}${order.codCollectedAt ? ` · ${formatWhen(order.codCollectedAt)}` : ''}`
+                        : 'Not collected'}
+                    </b>
+                  </div>
+                  {order.codCollectionNote ? (
+                    <div className="profile-stat"><span>COD note</span><b className="detail-wrap">{order.codCollectionNote}</b></div>
+                  ) : null}
+                </>
+              ) : null}
               {order.transactionId ? (
                 <div className="profile-stat"><span>Transaction</span><b>{order.transactionId}</b></div>
               ) : null}
@@ -186,11 +254,90 @@ export function OrderDetail({ order, onClose }: { order: AdminOrder | null; onCl
                 </div>
               ))}
               <div className="profile-stat order-final-row"><span>Final total</span><b>{money(order.total)}</b></div>
+
+              {order.activities && order.activities.length > 0 ? (
+                <>
+                  <h4 className="detail-section">Activity / rejection history</h4>
+                  <div className="table-wrap">
+                    <table className="table-static">
+                      <thead>
+                        <tr>
+                          <th>Event</th>
+                          <th>Detail</th>
+                          <th>When</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {order.activities.map((activity) => (
+                          <tr key={activity.id}>
+                            <td>
+                              <strong>{activity.label}</strong>
+                              <div className="mini">{activity.actor || '—'}</div>
+                            </td>
+                            <td>{activity.detail || '—'}</td>
+                            <td>{formatWhen(activity.createdAt)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              ) : null}
             </div>
           </div>
 
+          {canAssign ? (
+            <div className="modal-actions" style={{ marginBottom: 12 }}>
+              <label className="search" style={{ flex: 1 }}>
+                <span className="sr-only">Assign rider</span>
+                <select
+                  className="select"
+                  value={selectedRiderId}
+                  onChange={(event) => setSelectedRiderId(event.target.value)}
+                  aria-label="Assign rider"
+                >
+                  <option value="">
+                    {order.riderName ? `Reassign (current: ${order.riderName})` : 'Select rider to assign'}
+                  </option>
+                  {riders.map((rider) => (
+                    <option key={rider.id} value={rider.id}>
+                      {rider.name}
+                      {rider.vehicle ? ` · ${rider.vehicle}` : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                className="btn-dark"
+                type="button"
+                disabled={!selectedRiderId || assigning}
+                onClick={() => {
+                  if (!selectedRiderId) return
+                  setAssigning(true)
+                  void assignOrderRider(order.id, selectedRiderId)
+                    .then((ok) => {
+                      if (ok) onClose()
+                    })
+                    .finally(() => setAssigning(false))
+                }}
+              >
+                {assigning ? 'Assigning…' : order.riderId ? 'Reassign rider' : 'Assign rider'}
+              </button>
+            </div>
+          ) : null}
+
           <div className="modal-actions">
-            {actions.length === 0 ? <span className="muted">No further actions.</span> : null}
+            {actions.length === 0 ? (
+              <span className="muted">
+                {order.status === 'collected'
+                  ? 'Pickup complete — no further desk actions.'
+                  : order.status === 'delivered'
+                    ? 'Delivery complete — no further desk actions.'
+                    : order.status === 'cancelled'
+                      ? 'Order cancelled — no further desk actions.'
+                      : 'No further actions for this status.'}
+              </span>
+            ) : null}
             {actions.map((action) => (
               <button
                 key={action.status}

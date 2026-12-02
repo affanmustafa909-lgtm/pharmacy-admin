@@ -419,16 +419,18 @@ export function PharmaciesPage() {
           </div>
         </div>
 
-        {pendingRiders.length > 0 ? (
-          <article className="card" style={{ marginBottom: 16 }}>
-            <div className="block-head">
-              <h2>Pending rider applications</h2>
-              <span className="count-pill">{pendingRiders.length} waiting</span>
-            </div>
-            <p className="sub">
-              Review uploaded documents, assign this pharmacy, then approve so the rider can sign in.
-            </p>
-            {pendingRiders.map((rider) => (
+        <article className="card" style={{ marginBottom: 16 }}>
+          <div className="block-head">
+            <h2>Pending rider applications</h2>
+            <span className="count-pill">{pendingRiders.length} waiting</span>
+          </div>
+          <p className="sub">
+            Review uploaded documents, assign this pharmacy, then approve so the rider can sign in.
+          </p>
+          {pendingRiders.length === 0 ? (
+            <p className="sub">No pending rider applications right now.</p>
+          ) : (
+            pendingRiders.map((rider) => (
               <div className="fee-row" key={rider.id}>
                 <div>
                   <strong>{rider.name}</strong>
@@ -528,9 +530,9 @@ export function PharmaciesPage() {
                   </button>
                 </div>
               </div>
-            ))}
-          </article>
-        ) : null}
+            ))
+          )}
+        </article>
 
         <section className="split-2">
           <article className="card">

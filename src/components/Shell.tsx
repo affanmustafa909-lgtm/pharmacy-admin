@@ -5,6 +5,7 @@ import {
   BarChart3,
   Boxes,
   Bell,
+  Bike,
   ChevronDown,
   ClipboardList,
   Clock,
@@ -45,6 +46,7 @@ import { PharmaciesPage } from '../pages/Pharmacies'
 import { PrescriptionsPage } from '../pages/Prescriptions'
 import { RemindersPage } from '../pages/Reminders'
 import { ReportsPage } from '../pages/Reports'
+import { RidersPage } from '../pages/Riders'
 import { SettingsPage } from '../pages/Settings'
 import { TeamAccessPage } from '../pages/TeamAccess'
 
@@ -57,6 +59,7 @@ const PAGES: Record<PageId, () => ReactNode> = {
   prescriptions: PrescriptionsPage,
   customers: CustomersPage,
   pharmacies: PharmaciesPage,
+  riders: RidersPage,
   team: TeamAccessPage,
   parallel: ParallelPage,
   reminders: RemindersPage,
@@ -76,6 +79,7 @@ const RAIL: { id: PageId; label: string; icon: typeof LayoutGrid }[] = [
   { id: 'prescriptions', label: 'Photo Requests', icon: FileText },
   { id: 'customers', label: 'Customers', icon: Users },
   { id: 'pharmacies', label: 'Stores', icon: MapPin },
+  { id: 'riders', label: 'Rider Management', icon: Bike },
   { id: 'parallel', label: 'Parallel', icon: Split },
   { id: 'reminders', label: 'Reminders', icon: HeartPulse },
   { id: 'mobile', label: 'Mobile App', icon: Smartphone },
@@ -92,6 +96,7 @@ const STORE_RAIL: { id: PageId; label: string; icon: typeof LayoutGrid }[] = [
   { id: 'purchasing', label: 'Purchasing', icon: Boxes },
   { id: 'prescriptions', label: 'Photo Requests', icon: FileText },
   { id: 'pharmacies', label: 'Delivery', icon: Truck },
+  { id: 'riders', label: 'Rider Management', icon: Bike },
   { id: 'team', label: 'Team & Access', icon: UserCog },
   { id: 'settings', label: 'Store', icon: Settings },
 ]

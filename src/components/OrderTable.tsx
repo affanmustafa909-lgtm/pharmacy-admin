@@ -17,6 +17,7 @@ export function OrderTable({ orders, onOpen }: { orders: AdminOrder[]; onOpen: (
             <th>Order</th>
             <th>Customer</th>
             <th>Items</th>
+            <th>Rider</th>
             <th className="num-col">Products</th>
             <th className="num-col">Delivery</th>
             <th className="num-col">Total</th>
@@ -41,6 +42,21 @@ export function OrderTable({ orders, onOpen }: { orders: AdminOrder[]; onOpen: (
                   {order.pharmacyName}
                   {order.deliveryType ? ` · ${order.deliveryType}` : ''}
                   {order.deliveryDistanceKm != null ? ` · ${order.deliveryDistanceKm.toFixed(1)} km` : ''}
+                </div>
+              </td>
+              <td>
+                <strong>
+                  {order.deliveryType === 'pickup'
+                    ? 'Pickup'
+                    : order.riderName || 'Unassigned'}
+                </strong>
+                <div className="mini">
+                  {order.paymentStatus || order.paymentLabel || ''}
+                  {order.codCollectedAmount != null
+                    ? ` · COD ${money(order.codCollectedAmount)}`
+                    : order.codExpectedAmount != null
+                      ? ` · COD due ${money(order.codExpectedAmount)}`
+                      : ''}
                 </div>
               </td>
               <td className="num-col">{money(order.productSubtotal ?? 0)}</td>

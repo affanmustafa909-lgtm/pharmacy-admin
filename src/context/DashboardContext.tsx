@@ -42,6 +42,7 @@ interface DashboardContextValue {
   notify: (text: string) => void
   run: (task: (api: PharmacyAdminApi) => Promise<void>, success: string) => Promise<boolean>
   updateOrderStatus: (id: string, status: OrderStatus) => Promise<boolean>
+  assignOrderRider: (orderNumber: string, riderId: string) => Promise<boolean>
   createMedicine: (input: NewMedicineInput) => Promise<string | null>
   updateMedicine: (id: string, patch: Partial<Medicine>) => Promise<boolean>
   deactivateMedicine: (id: string) => Promise<boolean>
@@ -363,6 +364,8 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       notify: toast,
       run,
       updateOrderStatus: (id, status) => run((client) => client.updateOrderStatus(id, status), 'Order updated'),
+      assignOrderRider: (orderNumber, riderId) =>
+        run((client) => client.assignOrderRider(orderNumber, riderId), 'Rider assigned'),
       createMedicine: async (input) => {
         let id: string
         try {

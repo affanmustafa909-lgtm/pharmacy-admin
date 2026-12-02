@@ -8,6 +8,7 @@ export const TOP_NAV: { id: PageId; label: string }[] = [
   { id: 'purchasing', label: 'Purchasing' },
   { id: 'prescriptions', label: 'Photo Requests' },
   { id: 'pharmacies', label: 'Stores' },
+  { id: 'riders', label: 'Rider Management' },
   { id: 'customers', label: 'Customers' },
   { id: 'reports', label: 'Reports' },
 ]
@@ -19,6 +20,7 @@ export const STORE_TOP_NAV: { id: PageId; label: string }[] = [
   { id: 'medicines', label: 'Products' },
   { id: 'prescriptions', label: 'Photo Requests' },
   { id: 'pharmacies', label: 'Delivery' },
+  { id: 'riders', label: 'Rider Management' },
   { id: 'settings', label: 'Store' },
 ]
 
@@ -31,6 +33,7 @@ export const PAGE_IDS: PageId[] = [
   'prescriptions',
   'customers',
   'pharmacies',
+  'riders',
   'team',
   'parallel',
   'reminders',

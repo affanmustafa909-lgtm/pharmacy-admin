@@ -10,6 +10,7 @@ export type PageId =
   | 'prescriptions'
   | 'customers'
   | 'pharmacies'
+  | 'riders'
   | 'team'
   | 'parallel'
   | 'reminders'
@@ -25,7 +26,15 @@ export type InviteStatus = 'pending' | 'accepted' | 'revoked' | 'expired'
 
 export type StoreStatus = 'draft' | 'active' | 'paused' | 'archived'
 
-export type PaymentStatus = 'pending' | 'paid' | 'refunded' | 'failed'
+export type PaymentStatus = 'unpaid' | 'paid' | 'refunded' | 'partially_refunded' | 'pending' | 'failed'
+
+export type OrderActivity = {
+  id: string
+  label: string
+  detail: string
+  actor: string
+  createdAt: string
+}
 
 export type MobileConfig = {
   heroLight: string
@@ -173,6 +182,9 @@ export interface AdminOrder {
   customerPhone?: string
   pharmacyId: string
   pharmacyName: string
+  riderId?: string | null
+  riderName?: string | null
+  riderPhone?: string | null
   itemSummary: string
   items?: AdminOrderItem[]
   total: number
@@ -189,6 +201,11 @@ export interface AdminOrder {
   paidAt?: string | null
   addressLine?: string
   prescriptionNumber?: string
+  codExpectedAmount?: number | null
+  codCollectedAmount?: number | null
+  codCollectedAt?: string | null
+  codCollectionNote?: string
+  activities?: OrderActivity[]
   createdAt: string
   productSubtotal?: number
   deliveryCharge?: number
@@ -403,6 +420,8 @@ export interface MessageThread {
   name: string
   online: boolean
   unread: number
+  storeId?: string | null
+  storeName?: string | null
   messages: ChatMessage[]
 }
 

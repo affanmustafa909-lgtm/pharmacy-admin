@@ -1,8 +1,9 @@
 import type { AdminOrder, OrderStatus, PrescriptionStatus } from '../types'
 
 export function isPickupOrder(order: Pick<AdminOrder, 'deliveryType'>) {
-  const type = (order.deliveryType ?? '').toLowerCase()
-  return type.includes('pickup') || type.includes('collect')
+  const type = (order.deliveryType ?? '').toLowerCase().trim()
+  // Exact delivery-type check only — do not match status words like "collected".
+  return type === 'pickup'
 }
 
 export function orderFlowStatuses(order: Pick<AdminOrder, 'deliveryType'>): OrderStatus[] {
