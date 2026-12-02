@@ -76,7 +76,9 @@ export function OrderDetail({ order, onClose }: { order: AdminOrder | null; onCl
   const canAssign =
     order &&
     !isPickupOrder(order) &&
-    order.status === 'placed' &&
+    (order.status === 'placed' ||
+      order.status === 'preparing' ||
+      order.status === 'out_for_delivery') &&
     riders.length > 0
 
   return (

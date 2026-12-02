@@ -9,12 +9,19 @@ export function isDeliveryOrder(order: Pick<AdminOrder, 'deliveryType'>): boolea
   return (order.deliveryType || 'standard') !== 'pickup'
 }
 
+const ASSIGNABLE_STATUSES = new Set(['placed', 'preparing', 'out_for_delivery'])
+
 export function needsRiderAssignment(order: AdminOrder): boolean {
   return isDeliveryOrder(order) && order.status === 'placed' && !order.riderId
 }
 
 export function isAssignedPlaced(order: AdminOrder): boolean {
   return isDeliveryOrder(order) && order.status === 'placed' && Boolean(order.riderId)
+}
+
+/** Admin may assign or reassign while the order is still in an active delivery state. */
+export function canAssignOrReassignRider(order: AdminOrder): boolean {
+  return isDeliveryOrder(order) && ASSIGNABLE_STATUSES.has(order.status)
 }
 
 export type DeliveryBoardColumn =

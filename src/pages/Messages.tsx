@@ -27,7 +27,10 @@ export function MessagesPage() {
               <button key={item.id} className={thread?.id === item.id ? 'thread-btn is-on' : 'thread-btn'} type="button" onClick={() => setSelected(item.id)}>
                 <span>
                   <b>{item.name}</b>
-                  <span className="mini">{item.messages[item.messages.length - 1]?.text}</span>
+                  <span className="mini">
+                    {item.storeName ? `${item.storeName} · ` : 'General consult · '}
+                    {item.messages[item.messages.length - 1]?.text}
+                  </span>
                 </span>
                 {item.unread > 0 ? <i className="dot pending" /> : <span className="mini">{item.online ? 'Online' : 'Away'}</span>}
               </button>
@@ -39,7 +42,10 @@ export function MessagesPage() {
             <div className="chat">
               <div>
                 <b>{thread.name}</b>
-                <div className="mini">{thread.online ? 'Online' : 'Away'}</div>
+                <div className="mini">
+                  {thread.storeName ? `${thread.storeName} · ` : 'General consult · '}
+                  {thread.online ? 'Online' : 'Away'}
+                </div>
               </div>
               <div className="bubbles">
                 {thread.messages.map((message) => (

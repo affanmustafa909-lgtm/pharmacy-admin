@@ -107,3 +107,104 @@ export async function patchAdminRider(id: string, body: { active?: boolean }) {
     body: JSON.stringify(body),
   })
 }
+
+export type DeliveryExceptionRow = {
+  id: string
+  orderNumber: string
+  orderStatus: string
+  storeId: string
+  riderId: string | null
+  reportedRiderId?: string | null
+  riderName: string
+  customerName: string
+  customerPhone: string
+  addressLine: string
+  detail: string
+  actor: string
+  createdAt: string
+  resolution?: {
+    status: string
+    reason: string
+    actor: string
+    resolvedAt: string
+  } | null
+}
+
+export async function listDeliveryExceptions(storeId?: string) {
+  const query = new URLSearchParams()
+  if (storeId) query.set('storeId', storeId)
+  const qs = query.toString()
+  const payload = (await apiFetch(
+    `/admin/delivery-exceptions${qs ? `?${qs}` : ''}`,
+  )) as { exceptions: DeliveryExceptionRow[] }
+  return payload.exceptions ?? []
+}
+
+export async function acknowledgeDeliveryException(
+  orderNumber: string,
+  note: string,
+  exceptionId?: string,
+) {
+  return apiFetch(`/admin/orders/${encodeURIComponent(orderNumber)}/acknowledge-exception`, {
+    method: 'POST',
+    body: JSON.stringify({ note, exceptionId }),
+  }) as Promise<{
+    ok: boolean
+    orderNumber: string
+    orderStatus: string
+    resolution: {
+      id: string
+      status: string
+      reason: string
+      actor: string
+      resolvedAt: string
+    }
+  }>
+}
+
+export type CodSubmissionRow = {
+  id: string
+  reference: string
+  riderId: string
+  riderName: string
+  riderPhone?: string
+  storeId?: string
+  storeName?: string
+  amount: number
+  status: string
+  note: string
+  createdAt: string
+  orderNumbers: string[]
+  itemCount: number
+  outstanding: number
+  reconciliation?: {
+    id: string
+    status: string
+    verifiedAmount: number
+    discrepancy: number
+    note: string
+    adminName: string
+    adminId: string
+    createdAt: string
+  } | null
+}
+
+export async function listCodSubmissions(storeId?: string) {
+  const query = new URLSearchParams()
+  if (storeId) query.set('storeId', storeId)
+  const qs = query.toString()
+  const payload = (await apiFetch(`/admin/cod/submissions${qs ? `?${qs}` : ''}`)) as {
+    submissions: CodSubmissionRow[]
+  }
+  return payload.submissions ?? []
+}
+
+export async function reconcileCodSubmission(
+  id: string,
+  input: { verifiedAmount: number; note?: string; action?: 'reconcile' | 'reject' },
+) {
+  return apiFetch(`/admin/cod/submissions/${encodeURIComponent(id)}/reconcile`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  }) as Promise<{ reconciliation: Record<string, unknown> }>
+}

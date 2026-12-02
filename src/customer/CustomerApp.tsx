@@ -37,6 +37,7 @@ interface ProductItem {
   storeId?: string
   name: string
   brand?: string
+  genericName?: string
   strength?: string
   category?: string
   price: number
@@ -45,6 +46,8 @@ interface ProductItem {
   inStock?: boolean
   rxRequired?: boolean
   expired?: boolean
+  matchLabel?: string
+  matchTier?: string
 }
 
 interface MyPrescription {
@@ -59,7 +62,22 @@ interface MyPrescription {
 }
 
 type CartLine = { product: ProductItem; quantity: number }
-type Tab = 'medicines' | 'cart' | 'orders' | 'prescriptions'
+type Tab = 'medicines' | 'cart' | 'orders' | 'prescriptions' | 'scan'
+
+type IdentifyResult = {
+  identified: {
+    product: ProductItem
+    formulaVerified: boolean
+    formula: string
+    strength: string
+    dosageForm: string
+  } | null
+  exactAlternatives: ProductItem[]
+  relatedAlternatives: ProductItem[]
+  message: string
+  safetyNote: string
+  formulaVerified: boolean
+}
 type Quote = { total: number; productSubtotal: number; deliveryCharge: number; serviceCharge: number; bfpCharge: number; discount: number; etaMinutes?: number }
 
 class ApiError extends Error {
@@ -76,9 +94,18 @@ async function customerFetch(path: string, init: RequestInit = {}) {
     window.location.href = '/customer-login'
     throw new ApiError('Sign in required', 401)
   }
+  const isFormData = typeof FormData !== 'undefined' && init.body instanceof FormData
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${token}`,
+    ...(init.headers as Record<string, string> | undefined),
+  }
+  // Browser must set multipart boundary itself for FormData uploads.
+  if (!isFormData && !headers['Content-Type']) {
+    headers['Content-Type'] = 'application/json'
+  }
   const response = await fetch(`${API_BASE}${path}`, {
     ...init,
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, ...(init.headers ?? {}) },
+    headers,
   })
   if (response.status === 401) {
     sessionStorage.removeItem(TOKEN_KEY)
@@ -196,6 +223,16 @@ export function CustomerApp() {
   const [rxText, setRxText] = useState('')
   const [rxBusy, setRxBusy] = useState(false)
   const [rxError, setRxError] = useState('')
+
+  // Scan / OCR / alternatives
+  const [scanText, setScanText] = useState('')
+  const [scanQuery, setScanQuery] = useState('')
+  const [ocrHint, setOcrHint] = useState('')
+  const [ocrConfidence, setOcrConfidence] = useState<number | null>(null)
+  const [ocrLoading, setOcrLoading] = useState(false)
+  const [identifyLoading, setIdentifyLoading] = useState(false)
+  const [identifyError, setIdentifyError] = useState('')
+  const [identifyResult, setIdentifyResult] = useState<IdentifyResult | null>(null)
 
   const user = useMemo(() => {
     try {
@@ -486,6 +523,76 @@ export function CustomerApp() {
     window.location.href = '/customer-login'
   }
 
+  async function runIdentify(override?: { query?: string; scannedText?: string }) {
+    if (!storeId) {
+      setIdentifyError('Choose a pharmacy first')
+      return
+    }
+    const nextQuery = (override?.query ?? scanQuery).trim()
+    const nextScan = (override?.scannedText ?? scanText).trim()
+    if (!nextScan && !nextQuery) {
+      setIdentifyError('Upload a scan image, paste extracted OCR text, or enter a medicine name')
+      return
+    }
+    setIdentifyLoading(true)
+    setIdentifyError('')
+    setIdentifyResult(null)
+    try {
+      const data = (await customerFetch('/catalog/scan/identify', {
+        method: 'POST',
+        body: JSON.stringify({
+          storeId,
+          scannedText: nextScan || undefined,
+          query: nextQuery || undefined,
+        }),
+      })) as IdentifyResult
+      setIdentifyResult(data)
+    } catch (err) {
+      setIdentifyError(err instanceof Error ? err.message : 'Could not identify medicine')
+    } finally {
+      setIdentifyLoading(false)
+    }
+  }
+
+  async function runScanUpload(file: File | null) {
+    if (!file) return
+    if (!storeId) {
+      setIdentifyError('Choose a pharmacy first')
+      return
+    }
+    setOcrLoading(true)
+    setIdentifyLoading(true)
+    setIdentifyError('')
+    setIdentifyResult(null)
+    setOcrHint('')
+    setOcrConfidence(null)
+    try {
+      const form = new FormData()
+      form.append('image', file)
+      form.append('storeId', storeId)
+      const data = (await customerFetch('/catalog/scan/analyze', {
+        method: 'POST',
+        body: form,
+      })) as IdentifyResult & {
+        ocr?: { text?: string; medicineHint?: string; confidence?: number | null }
+      }
+      const extracted = (data.ocr?.text || '').trim()
+      setScanText(extracted)
+      setOcrHint(data.ocr?.medicineHint || '')
+      setOcrConfidence(
+        typeof data.ocr?.confidence === 'number' ? data.ocr.confidence : null,
+      )
+      if (data.ocr?.medicineHint) setScanQuery(data.ocr.medicineHint)
+      setIdentifyResult(data)
+    } catch (err) {
+      setIdentifyError(err instanceof Error ? err.message : 'Could not read this image')
+      setIdentifyResult(null)
+    } finally {
+      setOcrLoading(false)
+      setIdentifyLoading(false)
+    }
+  }
+
   const tabBtn = (id: Tab, label: string) => (
     <button onClick={() => setTab(id)} style={{ ...btn, background: tab === id ? '#1f7a4d' : '#e3e8e4', color: tab === id ? 'white' : '#222' }}>
       {label}
@@ -504,6 +611,7 @@ export function CustomerApp() {
 
       <nav style={{ display: 'flex', gap: 10, margin: '10px 0 20px' }}>
         {tabBtn('medicines', 'Medicines')}
+        {tabBtn('scan', 'Scan / Alternatives')}
         {tabBtn('cart', `Cart (${cartCount})`)}
         {tabBtn('orders', 'My Orders')}
         {tabBtn('prescriptions', 'Prescriptions')}
@@ -529,17 +637,159 @@ export function CustomerApp() {
             <article key={p.id} style={{ ...card, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div>
                 <h3 style={{ margin: 0 }}>{p.name} {p.strength}</h3>
-                <p style={{ margin: '4px 0' }}>{[p.brand, p.category].filter(Boolean).join(' • ')}</p>
+                <p style={{ margin: '4px 0' }}>{[p.brand, p.genericName, p.category].filter(Boolean).join(' • ')}</p>
                 <p style={{ margin: '4px 0' }}>
                   ${Number(p.price).toFixed(2)} {p.unitLabel ? `/ ${p.unitLabel}` : ''}
                   {p.rxRequired ? ' • Prescription required' : ''}
                 </p>
               </div>
-              <button onClick={() => addToCart(p)} disabled={soldOut(p)} style={green}>
-                {soldOut(p) ? soldLabel(p) : 'Add to cart'}
-              </button>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button
+                  onClick={() => {
+                    const query = p.name
+                    const scannedText = `Medicine: ${p.name}`
+                    setScanQuery(query)
+                    setScanText(scannedText)
+                    setTab('scan')
+                    void runIdentify({ query, scannedText })
+                  }}
+                  style={btn}
+                >
+                  Alternatives
+                </button>
+                <button onClick={() => addToCart(p)} disabled={soldOut(p)} style={green}>
+                  {soldOut(p) ? soldLabel(p) : 'Add to cart'}
+                </button>
+              </div>
             </article>
           ))}
+        </section>
+      )}
+
+      {tab === 'scan' && !loading && (
+        <section>
+          <div style={card}>
+            <h2 style={{ marginTop: 0 }}>Medicine scan / same-formula lookup</h2>
+            <p style={{ color: '#555' }}>
+              Upload a prescription or label photo for OCR, or paste real extracted text / a medicine name.
+              Hera matches the active ingredient (generic name) and lists verified same-formula alternatives —
+              never placeholder OCR text.
+            </p>
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
+              <select value={storeId} onChange={e => changeStore(e.target.value)} style={{ padding: 12 }}>
+                {stores.map(s => (
+                  <option key={s.id} value={s.id}>{s.name}</option>
+                ))}
+              </select>
+              <input
+                value={scanQuery}
+                onChange={e => setScanQuery(e.target.value)}
+                placeholder="Medicine name (optional if OCR text is set)"
+                style={{ flex: 1, minWidth: 220, padding: 12 }}
+              />
+            </div>
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
+              <input
+                type="file"
+                accept="image/*"
+                disabled={ocrLoading || identifyLoading}
+                onChange={e => {
+                  const file = e.target.files?.[0] ?? null
+                  e.target.value = ''
+                  void runScanUpload(file)
+                }}
+              />
+              {ocrLoading ? <span style={{ color: '#555' }}>Extracting text from image…</span> : null}
+            </div>
+            <textarea
+              value={scanText}
+              onChange={e => setScanText(e.target.value)}
+              rows={5}
+              style={{ width: '100%', padding: 12, marginBottom: 12, boxSizing: 'border-box' }}
+              placeholder="OCR text appears here after upload — or paste extracted prescription text"
+            />
+            {ocrHint ? (
+              <p style={{ marginTop: 0, color: '#555', fontSize: 13 }}>
+                Medicine hint from OCR: <strong>{ocrHint}</strong>
+                {ocrConfidence != null ? ` · confidence ${ocrConfidence.toFixed(0)}%` : ''}
+              </p>
+            ) : null}
+            <button onClick={() => void runIdentify()} disabled={identifyLoading || ocrLoading} style={green}>
+              {identifyLoading && !ocrLoading ? 'Identifying…' : 'Identify & find alternatives'}
+            </button>
+            {identifyError ? <p style={{ color: 'red' }}>{identifyError}</p> : null}
+          </div>
+
+          {identifyResult ? (
+            <>
+              <article style={card}>
+                <h3 style={{ marginTop: 0 }}>Identified medicine</h3>
+                {identifyResult.identified ? (
+                  <>
+                    <p style={{ margin: '4px 0' }}>
+                      <strong>{identifyResult.identified.product.name}</strong>
+                      {' · '}
+                      ${Number(identifyResult.identified.product.price).toFixed(2)}
+                    </p>
+                    <p style={{ margin: '4px 0', color: '#555' }}>
+                      {[
+                        identifyResult.identified.formula && `Formula: ${identifyResult.identified.formula}`,
+                        identifyResult.identified.strength,
+                        identifyResult.identified.dosageForm,
+                        identifyResult.identified.product.brand,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </p>
+                    <button
+                      style={green}
+                      onClick={() => addToCart(identifyResult.identified!.product)}
+                      disabled={soldOut(identifyResult.identified.product)}
+                    >
+                      Add identified to cart
+                    </button>
+                  </>
+                ) : (
+                  <p>{identifyResult.message || 'No match found.'}</p>
+                )}
+                <p style={{ marginTop: 12, fontSize: 13, color: '#666' }}>{identifyResult.safetyNote}</p>
+              </article>
+
+              <article style={card}>
+                <h3 style={{ marginTop: 0 }}>Same formula / Alternatives</h3>
+                {identifyResult.message ? <p style={{ color: '#666' }}>{identifyResult.message}</p> : null}
+                {[...identifyResult.exactAlternatives, ...identifyResult.relatedAlternatives].length === 0 ? (
+                  <p>No alternatives listed.</p>
+                ) : (
+                  [...identifyResult.exactAlternatives, ...identifyResult.relatedAlternatives].map(p => (
+                    <div
+                      key={p.id}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        padding: '10px 0',
+                        borderTop: '1px solid #e6ebe7',
+                      }}
+                    >
+                      <div>
+                        <strong>{p.name}</strong>
+                        <p style={{ margin: '4px 0', color: '#555' }}>
+                          {[p.brand, p.genericName, p.strength, p.unitLabel, p.matchLabel].filter(Boolean).join(' · ')}
+                        </p>
+                        <p style={{ margin: 0 }}>
+                          ${Number(p.price).toFixed(2)} · {soldOut(p) ? soldLabel(p) : 'In stock'}
+                        </p>
+                      </div>
+                      <button onClick={() => addToCart(p)} disabled={soldOut(p)} style={green}>
+                        {soldOut(p) ? soldLabel(p) : 'Add'}
+                      </button>
+                    </div>
+                  ))
+                )}
+              </article>
+            </>
+          ) : null}
         </section>
       )}
 

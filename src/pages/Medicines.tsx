@@ -10,6 +10,21 @@ import { expiryLabel, expiryState, formatExpiry } from '../lib/expiry-Status'
 import { hashQuery } from '../nav'
 import { API_BASE, apiFetch } from '../services/http'
 
+type FormulaAlternative = {
+  id: string
+  name: string
+  brand?: string
+  genericName?: string
+  strength?: string
+  unitLabel?: string
+  price: number
+  inStock?: boolean
+  stock?: number
+  matchLabel?: string
+  matchTier?: string
+  storeName?: string
+}
+
 interface StockMove {
   id: string
   quantity: number
@@ -190,7 +205,11 @@ function alertState(item: { stock: number; expiry?: string | null }) {
 
 function productImageSrc(imageUrl?: string) {
   if (!imageUrl) return ''
-  return imageUrl.startsWith('http') ? imageUrl : `${API_BASE}${imageUrl}`
+  const trimmed = imageUrl.trim()
+  if (!trimmed) return ''
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) return trimmed
+  const path = trimmed.startsWith('/') ? trimmed : `/${trimmed}`
+  return `${API_BASE}${path}`
 }
 
 const emptyForm = () => ({
@@ -243,6 +262,12 @@ export function MedicinesPage() {
   const [imageEditOpen, setImageEditOpen] = useState(false)
   const [categories, setCategories] = useState<string[]>(CATEGORY_OPTIONS)
   const [stockFilter, setStockFilter] = useState<'all' | 'in_stock' | 'low' | 'out' | 'expiring' | 'expired'>('all')
+  const [formulaAlts, setFormulaAlts] = useState<FormulaAlternative[]>([])
+  const [formulaLoading, setFormulaLoading] = useState(false)
+  const [formulaError, setFormulaError] = useState('')
+  const [formulaMessage, setFormulaMessage] = useState('')
+  const [formulaSafety, setFormulaSafety] = useState('')
+  const [formulaName, setFormulaName] = useState('')
   const editing = editingId !== null
 
   const medicines = useMemo(() => {
@@ -284,6 +309,44 @@ export function MedicinesPage() {
       setSelectedId(medicines[0].id)
     }
   }, [medicines, selectedId])
+
+  useEffect(() => {
+    if (!medicine?.id) {
+      setFormulaAlts([])
+      return
+    }
+    let cancel = false
+    setFormulaLoading(true)
+    setFormulaError('')
+    const params = new URLSearchParams()
+    if (medicine.storeId) params.set('storeId', medicine.storeId)
+    void apiFetch(`/catalog/products/${encodeURIComponent(medicine.id)}/alternatives?${params}`)
+      .then((payload) => {
+        if (cancel) return
+        const data = payload as {
+          exactAlternatives?: FormulaAlternative[]
+          relatedAlternatives?: FormulaAlternative[]
+          message?: string
+          safetyNote?: string
+          identified?: { formula?: string }
+        }
+        setFormulaAlts([...(data.exactAlternatives ?? []), ...(data.relatedAlternatives ?? [])])
+        setFormulaMessage(data.message ?? '')
+        setFormulaSafety(data.safetyNote ?? '')
+        setFormulaName(data.identified?.formula ?? medicine.genericName ?? '')
+      })
+      .catch((error: unknown) => {
+        if (cancel) return
+        setFormulaAlts([])
+        setFormulaError(error instanceof Error ? error.message : 'Could not load alternatives')
+      })
+      .finally(() => {
+        if (!cancel) setFormulaLoading(false)
+      })
+    return () => {
+      cancel = true
+    }
+  }, [medicine?.id, medicine?.storeId, medicine?.genericName])
 
   if (!snapshot) {
     return <div className="empty">Loading medicines…</div>
@@ -797,6 +860,46 @@ export function MedicinesPage() {
           <div className="profile-stat"><span>Store</span><b>{medicine.storeName ?? '—'}</b></div>
         </article>
       </section> : null}
+
+      {medicine ? (
+        <article className="card" style={{ marginBottom: 16 }}>
+          <div className="block-head">
+            <h2>Same formula / Alternatives</h2>
+            <span className="count-pill">{formulaAlts.length}</span>
+          </div>
+          <p className="sub">
+            {formulaName ? (
+              <>
+                Active ingredient: <strong>{formulaName}</strong>.{' '}
+              </>
+            ) : null}
+            {formulaSafety ||
+              'Matches use recorded generic name. Confirm substitutions with a pharmacist — formula match is not a clinical interchangeability claim.'}
+          </p>
+          {formulaLoading ? <p className="sub">Loading alternatives…</p> : null}
+          {formulaError ? <p className="sub" style={{ color: '#d92d20' }}>{formulaError}</p> : null}
+          {!formulaLoading && !formulaError && formulaAlts.length === 0 ? (
+            <p className="sub">{formulaMessage || 'No same-formula alternatives at this pharmacy.'}</p>
+          ) : null}
+          {formulaAlts.map((item) => (
+            <div className="fee-row" key={item.id}>
+              <div>
+                <strong>{item.name}</strong>
+                <p className="sub">
+                  {[item.brand, item.strength, item.unitLabel, item.matchLabel].filter(Boolean).join(' · ')}
+                </p>
+              </div>
+              <div className="btn-row">
+                <span className="count-pill">{money(item.price)}</span>
+                <span className="count-pill">{item.inStock ? `Stock ${item.stock ?? '—'}` : 'Out of stock'}</span>
+                <button className="btn-soft" type="button" onClick={() => selectMedicine(item.id)}>
+                  Open
+                </button>
+              </div>
+            </div>
+          ))}
+        </article>
+      ) : null}
 
       {medicine ? <StockHistory key={medicine.id} productId={medicine.id} stock={medicine.stock} onChanged={() => void reload()} /> : null}
 

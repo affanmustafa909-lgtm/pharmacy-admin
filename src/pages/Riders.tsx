@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
+  AlertTriangle,
   Bike,
   Check,
   ClipboardList,
@@ -17,6 +18,7 @@ import { useDashboard } from '../context/DashboardContext'
 import {
   BOARD_COLUMNS,
   boardColumnForOrder,
+  canAssignOrReassignRider,
   isCodOrder,
   isDeliveryOrder,
   needsRiderAssignment,
@@ -29,16 +31,30 @@ import {
   createAdminRider,
   getAdminRiderDetail,
   listAdminRiders,
+  acknowledgeDeliveryException,
+  listCodSubmissions,
+  listDeliveryExceptions,
   patchAdminRider,
+  reconcileCodSubmission,
   rejectAdminRider,
   type AdminRider,
+  type CodSubmissionRow,
+  type DeliveryExceptionRow,
   type RiderApprovalStatus,
   type RiderOrderHistoryItem,
 } from '../services/ridersApi'
+
+function locationFreshnessLabel(recordedAt?: string | null, lat?: number | null, lng?: number | null) {
+  if (lat == null || lng == null || !recordedAt) return { label: 'Unavailable', tone: 'off' as const }
+  const age = Date.now() - new Date(recordedAt).getTime()
+  if (!Number.isFinite(age) || age < 0) return { label: 'Unavailable', tone: 'off' as const }
+  if (age > 2 * 60 * 1000) return { label: `Stale (${Math.round(age / 1000)}s)`, tone: 'warn' as const }
+  return { label: 'Fresh', tone: 'on' as const }
+}
 import { API_BASE } from '../services/http'
 import type { AdminOrder } from '../types'
 
-type HubTab = 'overview' | 'riders' | 'assignments' | 'board' | 'cod'
+type HubTab = 'overview' | 'riders' | 'assignments' | 'board' | 'cod' | 'exceptions'
 type RiderFilter = 'all' | 'pending' | 'approved' | 'rejected' | 'active' | 'inactive'
 
 const PAGE_SIZE = 12
@@ -109,6 +125,12 @@ export function RidersPage() {
   const [assignBusy, setAssignBusy] = useState(false)
   const [boardFilter, setBoardFilter] = useState<DeliveryBoardColumn | 'all'>('all')
   const [codQuery, setCodQuery] = useState('')
+  const [exceptions, setExceptions] = useState<DeliveryExceptionRow[]>([])
+  const [exceptionsLoading, setExceptionsLoading] = useState(false)
+  const [exceptionsError, setExceptionsError] = useState('')
+  const [codSubmissions, setCodSubmissions] = useState<CodSubmissionRow[]>([])
+  const [codSubmissionsLoading, setCodSubmissionsLoading] = useState(false)
+  const [codSubmissionsError, setCodSubmissionsError] = useState('')
 
   const loadRiders = useCallback(async () => {
     setLoading(true)
@@ -235,6 +257,42 @@ export function RidersPage() {
     setMakePrimary(false)
     setRejectReason(selected.rejectedReason || 'Documents were not accepted')
   }, [selected?.id, selected?.storeId, selected?.preferredStoreName, selected?.rejectedReason, pharmacies, activeStoreId])
+
+  const loadExceptions = useCallback(async () => {
+    setExceptionsLoading(true)
+    setExceptionsError('')
+    try {
+      const rows = await listDeliveryExceptions(activeStoreId || undefined)
+      setExceptions(rows)
+    } catch (err) {
+      setExceptionsError(err instanceof Error ? err.message : 'Could not load exceptions')
+      setExceptions([])
+    } finally {
+      setExceptionsLoading(false)
+    }
+  }, [activeStoreId])
+
+  useEffect(() => {
+    if (hub === 'exceptions') void loadExceptions()
+  }, [hub, loadExceptions])
+
+  const loadCodSubmissionsList = useCallback(async () => {
+    setCodSubmissionsLoading(true)
+    setCodSubmissionsError('')
+    try {
+      const rows = await listCodSubmissions(activeStoreId || undefined)
+      setCodSubmissions(rows)
+    } catch (err) {
+      setCodSubmissionsError(err instanceof Error ? err.message : 'Could not load COD submissions')
+      setCodSubmissions([])
+    } finally {
+      setCodSubmissionsLoading(false)
+    }
+  }, [activeStoreId])
+
+  useEffect(() => {
+    if (hub === 'cod') void loadCodSubmissionsList()
+  }, [hub, loadCodSubmissionsList])
 
   async function openRiderDetail(rider: AdminRider) {
     setSelectedId(rider.id)
@@ -433,6 +491,7 @@ export function RidersPage() {
             ['riders', 'Riders', Bike],
             ['assignments', 'Assignments', Package],
             ['board', 'Delivery board', Truck],
+            ['exceptions', 'Exceptions', AlertTriangle],
             ['cod', 'COD', Wallet],
           ] as const
         ).map(([id, label, Icon]) => (
@@ -601,8 +660,65 @@ export function RidersPage() {
         />
       ) : null}
 
+      {hub === 'exceptions' ? (
+        <ExceptionsSection
+          rows={exceptions}
+          loading={exceptionsLoading}
+          error={exceptionsError}
+          onRetry={() => void loadExceptions()}
+          onAssign={(orderNumber) => {
+            const order = orders.find((item) => item.id === orderNumber)
+            if (order) void openAssign(order)
+            else notify(`Open Assignments and reassign ${orderNumber}`)
+          }}
+          onAcknowledge={async (row) => {
+            const note = window.prompt(
+              `Acknowledge exception for ${row.orderNumber} (does not mark delivered)`,
+              'Reviewed — following up with rider/customer',
+            )
+            if (!note || note.trim().length < 3) return
+            try {
+              await acknowledgeDeliveryException(row.orderNumber, note.trim(), row.id)
+              notify(`Exception acknowledged for ${row.orderNumber}`)
+              await loadExceptions()
+            } catch (err) {
+              notify(err instanceof Error ? err.message : 'Could not acknowledge exception')
+            }
+          }}
+        />
+      ) : null}
+
       {hub === 'cod' ? (
-        <CodSection orders={codOrders} query={codQuery} setQuery={setCodQuery} />
+        <CodSection
+          orders={codOrders}
+          query={codQuery}
+          setQuery={setCodQuery}
+          submissions={codSubmissions}
+          submissionsLoading={codSubmissionsLoading}
+          submissionsError={codSubmissionsError}
+          onRetrySubmissions={() => void loadCodSubmissionsList()}
+          onReconcile={async (row) => {
+            const raw = window.prompt(
+              `Verified cash amount for ${row.reference} (submitted ${money(row.amount)})`,
+              String(row.amount),
+            )
+            if (raw == null) return
+            const verifiedAmount = Number(raw)
+            if (!Number.isFinite(verifiedAmount)) {
+              notify('Enter a valid verified amount')
+              return
+            }
+            const note =
+              window.prompt('Reconciliation note (optional)', 'Cash counted and matched') || undefined
+            try {
+              await reconcileCodSubmission(row.id, { verifiedAmount, note, action: 'reconcile' })
+              notify(`Reconciled ${row.reference}`)
+              await loadCodSubmissionsList()
+            } catch (err) {
+              notify(err instanceof Error ? err.message : 'Could not reconcile submission')
+            }
+          }}
+        />
       ) : null}
 
       <Modal
@@ -765,7 +881,9 @@ export function RidersPage() {
               <button
                 className="btn"
                 type="button"
-                disabled={assignBusy || !assignRiderId || assignTarget.status !== 'placed'}
+                disabled={
+                  assignBusy || !assignRiderId || !canAssignOrReassignRider(assignTarget)
+                }
                 onClick={() => void confirmAssign()}
               >
                 Confirm {assignTarget.riderId ? 'reassignment' : 'assignment'}
@@ -987,7 +1105,7 @@ function AssignmentsSection({
                     <span className={statusBadgeClass(order.status)}>{order.status}</span>
                   </td>
                   <td>
-                    {order.status === 'placed' ? (
+                    {canAssignOrReassignRider(order) ? (
                       <button className="btn-soft" type="button" onClick={() => onAssign(order)}>
                         {order.riderId ? 'Reassign' : 'Assign'}
                       </button>
@@ -1080,7 +1198,7 @@ function BoardSection({
                       {order.customerName} · {order.pharmacyName}
                     </div>
                     <div className="sub">{order.riderName || 'No rider'} · {order.status}</div>
-                    {order.status === 'placed' ? (
+                    {canAssignOrReassignRider(order) ? (
                       <button
                         className="btn-soft"
                         type="button"
@@ -1101,17 +1219,225 @@ function BoardSection({
   )
 }
 
+function ExceptionsSection({
+  rows,
+  loading,
+  error,
+  onRetry,
+  onAssign,
+  onAcknowledge,
+}: {
+  rows: DeliveryExceptionRow[]
+  loading: boolean
+  error: string
+  onRetry: () => void
+  onAssign: (orderNumber: string) => void
+  onAcknowledge: (row: DeliveryExceptionRow) => void
+}) {
+  return (
+    <>
+      <div className="block-head" style={{ marginBottom: 12 }}>
+        <div>
+          <h3 style={{ margin: 0 }}>Delivery exceptions</h3>
+          <p className="sub" style={{ margin: '4px 0 0' }}>
+            Issues reported by riders. Acknowledge or reassign — never auto-marks delivered.
+          </p>
+        </div>
+        <button className="btn-soft" type="button" onClick={onRetry}>
+          <RefreshCw size={14} /> Refresh
+        </button>
+      </div>
+      {loading ? <div className="empty">Loading exceptions…</div> : null}
+      {!loading && error ? (
+        <div className="empty">
+          <p className="sub" style={{ color: 'var(--bad)' }}>
+            {error}
+          </p>
+          <button className="btn-soft" type="button" onClick={onRetry}>
+            Try again
+          </button>
+        </div>
+      ) : null}
+      {!loading && !error && rows.length === 0 ? (
+        <div className="empty">No delivery exceptions recorded.</div>
+      ) : null}
+      {!loading && !error && rows.length > 0 ? (
+        <div className="card table-wrap">
+          <table className="table-static">
+            <thead>
+              <tr>
+                <th>When</th>
+                <th>Order</th>
+                <th>Rider</th>
+                <th>Customer</th>
+                <th>Issue</th>
+                <th>Order status</th>
+                <th>Resolution</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row.id}>
+                  <td>{formatWhen(row.createdAt)}</td>
+                  <td>
+                    <strong>{row.orderNumber}</strong>
+                    <div className="sub">{row.addressLine || '—'}</div>
+                  </td>
+                  <td>{row.riderName || row.actor || '—'}</td>
+                  <td>
+                    {row.customerName}
+                    <div className="sub">{row.customerPhone || '—'}</div>
+                  </td>
+                  <td>{row.detail}</td>
+                  <td>
+                    <span className={statusBadgeClass(row.orderStatus)}>{row.orderStatus}</span>
+                  </td>
+                  <td>
+                    {row.resolution ? (
+                      <>
+                        <span className="tag on">{row.resolution.status}</span>
+                        <div className="sub">
+                          {row.resolution.actor}: {row.resolution.reason}
+                        </div>
+                      </>
+                    ) : (
+                      <span className="tag">open</span>
+                    )}
+                  </td>
+                  <td>
+                    <div className="btn-row" style={{ flexWrap: 'wrap' }}>
+                      {!row.resolution ? (
+                        <button
+                          className="btn-soft"
+                          type="button"
+                          onClick={() => onAcknowledge(row)}
+                        >
+                          Acknowledge
+                        </button>
+                      ) : null}
+                      {['placed', 'preparing', 'out_for_delivery'].includes(row.orderStatus) ? (
+                        <button
+                          className="btn-soft"
+                          type="button"
+                          onClick={() => onAssign(row.orderNumber)}
+                        >
+                          Reassign
+                        </button>
+                      ) : null}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+    </>
+  )
+}
 function CodSection({
   orders,
   query,
   setQuery,
+  submissions,
+  submissionsLoading,
+  submissionsError,
+  onRetrySubmissions,
+  onReconcile,
 }: {
   orders: AdminOrder[]
   query: string
   setQuery: (value: string) => void
+  submissions: CodSubmissionRow[]
+  submissionsLoading: boolean
+  submissionsError: string
+  onRetrySubmissions: () => void
+  onReconcile: (row: CodSubmissionRow) => void
 }) {
   return (
     <>
+      <div className="block-head" style={{ marginBottom: 12 }}>
+        <div>
+          <h3 style={{ margin: 0 }}>Cash submissions</h3>
+          <p className="sub" style={{ margin: '4px 0 0' }}>
+            Rider handovers of collected COD. Verify amounts explicitly — nothing auto-reconciles.
+          </p>
+        </div>
+        <button className="btn-soft" type="button" onClick={onRetrySubmissions}>
+          <RefreshCw size={14} /> Refresh
+        </button>
+      </div>
+      {submissionsLoading ? <div className="empty">Loading submissions…</div> : null}
+      {!submissionsLoading && submissionsError ? (
+        <div className="empty">
+          <p className="sub" style={{ color: 'var(--bad)' }}>
+            {submissionsError}
+          </p>
+          <button className="btn-soft" type="button" onClick={onRetrySubmissions}>
+            Try again
+          </button>
+        </div>
+      ) : null}
+      {!submissionsLoading && !submissionsError && submissions.length === 0 ? (
+        <div className="empty">No COD cash submissions yet.</div>
+      ) : null}
+      {!submissionsLoading && !submissionsError && submissions.length > 0 ? (
+        <div className="card table-wrap" style={{ marginBottom: 20 }}>
+          <table className="table-static">
+            <thead>
+              <tr>
+                <th>Reference</th>
+                <th>Rider</th>
+                <th>Orders</th>
+                <th>Submitted</th>
+                <th>Verified</th>
+                <th>Discrepancy</th>
+                <th>Status</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {submissions.map((row) => (
+                <tr key={row.id}>
+                  <td>
+                    <strong>{row.reference}</strong>
+                    <div className="sub">{formatWhen(row.createdAt)}</div>
+                  </td>
+                  <td>
+                    {row.riderName}
+                    <div className="sub">{row.storeName || ''}</div>
+                  </td>
+                  <td>{row.orderNumbers.join(', ')}</td>
+                  <td>{money(row.amount)}</td>
+                  <td>
+                    {row.reconciliation ? money(row.reconciliation.verifiedAmount) : '—'}
+                  </td>
+                  <td>
+                    {row.reconciliation ? money(row.reconciliation.discrepancy) : money(row.outstanding)}
+                  </td>
+                  <td>
+                    <span className={row.status === 'reconciled' ? 'tag on' : 'tag'}>{row.status}</span>
+                    {row.reconciliation ? (
+                      <div className="sub">{row.reconciliation.status}</div>
+                    ) : null}
+                  </td>
+                  <td>
+                    {row.status === 'pending' ? (
+                      <button className="btn-soft" type="button" onClick={() => onReconcile(row)}>
+                        Reconcile
+                      </button>
+                    ) : (
+                      <span className="sub">—</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+
       <div className="toolbar" style={{ marginBottom: 16 }}>
         <input
           value={query}
@@ -1279,6 +1605,26 @@ function RiderDetailBody({
               }`
             : 'No open delivery assignment'}
         </p>
+      </div>
+
+      <div>
+        <h4 style={{ margin: '0 0 8px' }}>Last GPS</h4>
+        {(() => {
+          const gps = locationFreshnessLabel(rider.lastLocationAt, rider.lastLat, rider.lastLng)
+          return (
+            <>
+              <span className={gps.tone === 'on' ? 'tag on' : gps.tone === 'warn' ? 'tag' : 'tag off'}>
+                {gps.label}
+              </span>
+              <p className="sub" style={{ marginTop: 6 }}>
+                {rider.lastLat != null && rider.lastLng != null
+                  ? `${rider.lastLat.toFixed(5)}, ${rider.lastLng.toFixed(5)}`
+                  : 'No coordinates recorded'}
+                {rider.lastLocationAt ? ` · ${formatWhen(rider.lastLocationAt)}` : ''}
+              </p>
+            </>
+          )
+        })()}
       </div>
 
       {rider.approvalStatus === 'pending' ? (
