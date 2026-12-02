@@ -221,9 +221,13 @@ export interface Medicine {
   storeName?: string
   name: string
   brand: string
+  companyId?: string | null
+  companyName?: string
+  categoryId?: string | null
   genericName?: string
   strength?: string
   category: string
+  barcode?: string
   price: number
   unitLabel: string
   sku: string
@@ -242,9 +246,13 @@ export interface NewMedicineInput {
   storeId: string
   name: string
   brand: string
+  companyId?: string
+  companyName?: string
+  categoryId?: string
   genericName?: string
   strength?: string
   category: string
+  barcode?: string
   price: number
   unitLabel: string
   stock: number
@@ -432,6 +440,8 @@ export interface Notice {
   at: string
   read: boolean
   page: PageId
+  storeId?: string | null
+  kind?: string
 }
 
 export interface SettingsState {

@@ -22,8 +22,16 @@ function Delta({ value, note }: { value: number; note: string }) {
 }
 
 export function OverviewPage() {
-  const { snapshot, recordPayout, restock, activeStoreId, activeStore } = useDashboard()
+  const { snapshot, recordPayout, restock, activeStoreId, activeStore, go } = useDashboard()
   const data = snapshot!
+  const customerAppNotices = data.notices.filter(
+    (notice) =>
+      !notice.read &&
+      (notice.kind === 'customer_app_order' || /customer app/i.test(notice.title) || /customer app/i.test(notice.body)),
+  )
+  const inventoryNotices = data.notices.filter(
+    (notice) => !notice.read && (notice.kind === 'low_stock' || notice.kind === 'expiry'),
+  )
   const [store, setStore] = useState(activeStoreId ?? 'all')
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState<OrderStatus | 'all'>('all')
@@ -78,6 +86,39 @@ export function OverviewPage() {
 
   return (
     <>
+      {customerAppNotices.length ? (
+        <section className="card" style={{ marginBottom: 16, borderLeft: '4px solid #f5a623' }}>
+          <div className="block-head">
+            <h2>Customer App orders</h2>
+            <button className="btn-soft" type="button" onClick={() => go('orders')}>Review orders</button>
+          </div>
+          <p className="sub">New orders received from the Customer App — accept and update status so none are missed.</p>
+          <ul className="list">
+            {customerAppNotices.slice(0, 4).map((notice) => (
+              <li key={notice.id}>
+                <strong>{notice.title}</strong>
+                <div className="sub">{notice.body}</div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {inventoryNotices.length ? (
+        <section className="card" style={{ marginBottom: 16, borderLeft: '4px solid #d92d20' }}>
+          <div className="block-head">
+            <h2>Stock & expiry alerts</h2>
+            <button className="btn-soft" type="button" onClick={() => go('medicines')}>Open products</button>
+          </div>
+          <ul className="list">
+            {inventoryNotices.slice(0, 4).map((notice) => (
+              <li key={notice.id}>
+                <strong>{notice.title}</strong>
+                <div className="sub">{notice.body}</div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
       <div className="page-head">
         <div>
           <h1 className="greeting">{activeStore ? activeStore.name : greeting(data.admin.firstName)}</h1>

@@ -216,10 +216,13 @@ const emptyForm = () => ({
   storeId: '',
   name: '',
   brand: 'hera.',
+  companyId: '',
   genericName: '',
   strength: '',
   category: 'Medicines',
+  categoryId: '',
   customCategory: '',
+  barcode: '',
   price: '',
   unitLabel: '30 tablets',
   stock: '',
@@ -261,6 +264,14 @@ export function MedicinesPage() {
   const [pendingImage, setPendingImage] = useState<File | null>(null)
   const [imageEditOpen, setImageEditOpen] = useState(false)
   const [categories, setCategories] = useState<string[]>(CATEGORY_OPTIONS)
+  const [categoryItems, setCategoryItems] = useState<{ id: string; name: string }[]>([])
+  const [companies, setCompanies] = useState<{ id: string; name: string; code?: string }[]>([])
+  const [categoryFilter, setCategoryFilter] = useState('all')
+  const [companyFilter, setCompanyFilter] = useState('all')
+  const [lookupCode, setLookupCode] = useState('')
+  const [lookupBusy, setLookupBusy] = useState(false)
+  const [newCategoryName, setNewCategoryName] = useState('')
+  const [newCompanyName, setNewCompanyName] = useState('')
   const [stockFilter, setStockFilter] = useState<'all' | 'in_stock' | 'low' | 'out' | 'expiring' | 'expired'>('all')
   const [formulaAlts, setFormulaAlts] = useState<FormulaAlternative[]>([])
   const [formulaLoading, setFormulaLoading] = useState(false)
@@ -274,6 +285,11 @@ export function MedicinesPage() {
     const q = search.trim().toLowerCase()
     return allMedicines.filter((item) => {
       if (storeFilter !== 'all' && item.storeId !== storeFilter) return false
+      if (categoryFilter !== 'all' && item.category !== categoryFilter) return false
+      if (companyFilter !== 'all') {
+        const companyLabel = (item.companyName || item.brand || '').toLowerCase()
+        if (companyLabel !== companyFilter.toLowerCase()) return false
+      }
       const outOfStock = item.stock <= 0
       const low = item.lowStockAlerts && item.stock > 0 && item.stock <= threshold
       if (stockFilter === 'out' && !outOfStock) return false
@@ -283,17 +299,27 @@ export function MedicinesPage() {
       if (stockFilter === 'expiring' && expState !== 'soon') return false
       if (stockFilter === 'expired' && expState !== 'expired') return false
       if (!q) return true
-      return `${item.name} ${item.genericName ?? ''} ${item.sku} ${item.brand} ${item.category} ${item.batch ?? ''}`.toLowerCase().includes(q)
+      return `${item.name} ${item.genericName ?? ''} ${item.sku} ${item.barcode ?? ''} ${item.brand} ${item.companyName ?? ''} ${item.category} ${item.batch ?? ''}`.toLowerCase().includes(q)
     })
-  }, [allMedicines, storeFilter, search, stockFilter, threshold])
+  }, [allMedicines, storeFilter, search, stockFilter, threshold, categoryFilter, companyFilter])
 
   const index = Math.max(0, medicines.findIndex((item) => item.id === selectedId))
   const medicine = medicines.find((item) => item.id === selectedId) ?? medicines[0]
 
   useEffect(() => {
     apiFetch('/admin/categories')
-      .then((payload) => setCategories((payload as { categories: string[] }).categories))
+      .then((payload) => {
+        const data = payload as { categories: string[]; items?: { id: string; name: string }[] }
+        setCategories(data.categories?.length ? data.categories : CATEGORY_OPTIONS)
+        setCategoryItems(data.items ?? [])
+      })
       .catch(() => setCategories(CATEGORY_OPTIONS))
+    apiFetch('/admin/companies')
+      .then((payload) => {
+        const data = payload as { items?: { id: string; name: string; code?: string }[]; companies?: { id: string; name: string }[] }
+        setCompanies(data.items ?? data.companies ?? [])
+      })
+      .catch(() => setCompanies([]))
   }, [allMedicines.length])
 
   useEffect(() => {
@@ -430,10 +456,13 @@ export function MedicinesPage() {
       storeId: target.storeId ?? pharmacies[0]?.id ?? '',
       name: target.name,
       brand: target.brand,
+      companyId: target.companyId || '',
       genericName: target.genericName ?? '',
       strength: target.strength ?? '',
       category: categories.includes(target.category) ? target.category : '__custom__',
+      categoryId: target.categoryId || '',
       customCategory: categories.includes(target.category) ? '' : target.category,
+      barcode: target.barcode || '',
       price: String(target.price),
       unitLabel: target.unitLabel,
       stock: String(target.stock),
@@ -528,13 +557,22 @@ export function MedicinesPage() {
       return
     }
 
+    const categoryName = form.category === '__custom__' ? form.customCategory.trim() : form.category
+    const matchedCategory = categoryItems.find((item) => item.name === categoryName)
+    const matchedCompany =
+      companies.find((item) => item.id === form.companyId) ||
+      companies.find((item) => item.name.toLowerCase() === form.brand.trim().toLowerCase())
     const payload = {
       storeId,
       name,
-      brand: form.brand.trim() || 'hera.',
+      brand: matchedCompany?.name || form.brand.trim() || 'hera.',
+      companyId: matchedCompany?.id || undefined,
+      companyName: matchedCompany?.name || form.brand.trim() || undefined,
+      categoryId: matchedCategory?.id || form.categoryId || undefined,
       genericName: form.genericName.trim() || undefined,
       strength: form.strength.trim() || undefined,
-      category: form.category === '__custom__' ? form.customCategory.trim() : form.category,
+      category: categoryName,
+      barcode: form.barcode.trim() || undefined,
       price,
       unitLabel: form.unitLabel.trim() || '1 unit',
       stock,
@@ -641,9 +679,21 @@ export function MedicinesPage() {
           style={{ minWidth: 240 }}
           value={search}
           onChange={(event) => setSearch(event.target.value)}
-          placeholder="Search name, SKU, brand, batch…"
+          placeholder="Search name, SKU, barcode, brand, batch…"
           aria-label="Search medicines"
         />
+        <select className="select" value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)} aria-label="Filter category">
+          <option value="all">All categories</option>
+          {categories.map((name) => (
+            <option key={name} value={name}>{name}</option>
+          ))}
+        </select>
+        <select className="select" value={companyFilter} onChange={(e) => setCompanyFilter(e.target.value)} aria-label="Filter company">
+          <option value="all">All companies</option>
+          {[...new Set([...(companies.map((c) => c.name)), ...allMedicines.map((m) => m.companyName || m.brand)].filter(Boolean))].sort().map((name) => (
+            <option key={name} value={name}>{name}</option>
+          ))}
+        </select>
         {(['all', 'in_stock', 'low', 'out', 'expiring', 'expired'] as const).map((filter) => (
           <button key={filter} className={stockFilter === filter ? 'chip is-on' : 'chip'} type="button" onClick={() => setStockFilter(filter)}>
             {{ all: 'All stock', in_stock: 'In stock', low: 'Low stock', out: 'Out of stock', expiring: 'Expiring soon', expired: 'Expired' }[filter]}
@@ -657,6 +707,110 @@ export function MedicinesPage() {
         </span>
         <span className="count-pill">Store: {scopeName} · as of {new Date().toLocaleDateString()}</span>
       </div>
+
+      <section className="card" style={{ marginBottom: 16 }}>
+        <div className="block-head">
+          <h2>Categories, companies & barcode lookup</h2>
+        </div>
+        <div className="btn-row" style={{ flexWrap: 'wrap', gap: 8 }}>
+          <input className="select" style={{ minWidth: 160 }} value={newCategoryName} onChange={(e) => setNewCategoryName(e.target.value)} placeholder="New category" />
+          <button
+            className="btn-soft"
+            type="button"
+            onClick={() => {
+              const name = newCategoryName.trim()
+              if (!name) return notify('Enter a category name')
+              void apiFetch('/admin/categories', { method: 'POST', body: JSON.stringify({ name }) })
+                .then(async () => {
+                  setNewCategoryName('')
+                  const payload = (await apiFetch('/admin/categories')) as { categories: string[]; items?: { id: string; name: string }[] }
+                  setCategories(payload.categories)
+                  setCategoryItems(payload.items ?? [])
+                  notify(`Category “${name}” saved`)
+                })
+                .catch((error: unknown) => notify(error instanceof Error ? error.message : 'Could not save category'))
+            }}
+          >
+            Add category
+          </button>
+          <input className="select" style={{ minWidth: 160 }} value={newCompanyName} onChange={(e) => setNewCompanyName(e.target.value)} placeholder="New company" />
+          <button
+            className="btn-soft"
+            type="button"
+            onClick={() => {
+              const name = newCompanyName.trim()
+              if (!name) return notify('Enter a company name')
+              void apiFetch('/admin/companies', { method: 'POST', body: JSON.stringify({ name }) })
+                .then(async () => {
+                  setNewCompanyName('')
+                  const payload = (await apiFetch('/admin/companies')) as { items?: { id: string; name: string }[] }
+                  setCompanies(payload.items ?? [])
+                  notify(`Company “${name}” saved`)
+                })
+                .catch((error: unknown) => notify(error instanceof Error ? error.message : 'Could not save company'))
+            }}
+          >
+            Add company
+          </button>
+          <input
+            className="select"
+            style={{ minWidth: 200 }}
+            value={lookupCode}
+            onChange={(e) => setLookupCode(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                void (async () => {
+                  const code = lookupCode.trim()
+                  if (!code) return notify('Scan or enter a barcode / SKU')
+                  setLookupBusy(true)
+                  try {
+                    const params = new URLSearchParams({ code })
+                    if (storeFilter !== 'all') params.set('storeId', storeFilter)
+                    else if (activeStoreId) params.set('storeId', activeStoreId)
+                    const payload = (await apiFetch(`/catalog/lookup?${params}`)) as { product: { id: string; name: string; storeId?: string } }
+                    setSearch(payload.product.name)
+                    setSelectedId(payload.product.id)
+                    if (payload.product.storeId) setStoreFilter(payload.product.storeId)
+                    notify(`Found ${payload.product.name}`)
+                  } catch (error: unknown) {
+                    notify(error instanceof Error ? error.message : 'No medicine matched this code')
+                  } finally {
+                    setLookupBusy(false)
+                  }
+                })()
+              }
+            }}
+            placeholder="Scan barcode / QR / SKU then Enter"
+            aria-label="Barcode lookup"
+          />
+          <button
+            className="btn-dark"
+            type="button"
+            disabled={lookupBusy}
+            onClick={() => {
+              const code = lookupCode.trim()
+              if (!code) return notify('Scan or enter a barcode / SKU')
+              setLookupBusy(true)
+              const params = new URLSearchParams({ code })
+              if (storeFilter !== 'all') params.set('storeId', storeFilter)
+              else if (activeStoreId) params.set('storeId', activeStoreId)
+              void apiFetch(`/catalog/lookup?${params}`)
+                .then((payload) => {
+                  const product = (payload as { product: { id: string; name: string; storeId?: string } }).product
+                  setSearch(product.name)
+                  setSelectedId(product.id)
+                  if (product.storeId) setStoreFilter(product.storeId)
+                  notify(`Found ${product.name}`)
+                })
+                .catch((error: unknown) => notify(error instanceof Error ? error.message : 'No medicine matched this code'))
+                .finally(() => setLookupBusy(false))
+            }}
+          >
+            {lookupBusy ? 'Looking up…' : 'Lookup code'}
+          </button>
+        </div>
+      </section>
 
       {alertTiles.some((tile) => tile.list.length > 0) ? (
         <section className="card" style={{ marginBottom: 16 }}>
@@ -695,9 +849,10 @@ export function MedicinesPage() {
                 <tr>
                   <th>Pic</th>
                   <th>Name</th>
-                  <th>SKU</th>
+                  <th>SKU / Barcode</th>
                   <th>Store</th>
                   <th>Category</th>
+                  <th>Company</th>
                   <th>Price</th>
                   <th>Stock</th>
                   <th>Expiry</th>
@@ -724,9 +879,13 @@ export function MedicinesPage() {
                       )}
                     </td>
                     <td><strong>{item.name}</strong><div className="sub">{item.brand} · {item.unitLabel}</div></td>
-                    <td>{item.sku || '—'}</td>
+                    <td>
+                      {item.sku || '—'}
+                      <div className="sub">{item.barcode || 'No barcode'}</div>
+                    </td>
                     <td>{item.storeName ?? '—'}</td>
                     <td>{item.category}</td>
+                    <td>{item.companyName || item.brand || '—'}</td>
                     <td>{money(item.price)}</td>
                     <td>{item.stock}</td>
                     <td>
@@ -803,6 +962,9 @@ export function MedicinesPage() {
                   <div className="face-top"><span className="pill-lite">{medicine.unitLabel}</span><b>{money(medicine.price)}</b></div>
                   <h3>Batch {medicine.batch || '—'}</h3>
                   <p>SKU: {medicine.sku || '—'}</p>
+                  <p>Barcode: {medicine.barcode || '—'}</p>
+                  <p>Company: {medicine.companyName || medicine.brand || '—'}</p>
+                  <p>Category: {medicine.category}</p>
                   <p>{medicine.description}</p>
                 </div>
               </div>
@@ -921,8 +1083,30 @@ export function MedicinesPage() {
         <label className="field">SKU (required)
           <input value={form.sku} onChange={(event) => setForm({ ...form, sku: event.target.value })} placeholder="e.g. OK-001" />
         </label>
-        <label className="field">Brand
-          <input value={form.brand} onChange={(event) => setForm({ ...form, brand: event.target.value })} />
+        <label className="field">Barcode / QR
+          <input value={form.barcode} onChange={(event) => setForm({ ...form, barcode: event.target.value })} placeholder="Scan or type barcode" />
+        </label>
+        <label className="field">Company / manufacturer
+          <select
+            value={form.companyId || form.brand}
+            onChange={(event) => {
+              const value = event.target.value
+              const company = companies.find((item) => item.id === value || item.name === value)
+              setForm({
+                ...form,
+                companyId: company?.id || '',
+                brand: company?.name || value,
+              })
+            }}
+          >
+            <option value="hera.">hera.</option>
+            {companies.map((company) => (
+              <option key={company.id} value={company.id}>{company.name}</option>
+            ))}
+          </select>
+        </label>
+        <label className="field">Brand (override)
+          <input value={form.brand} onChange={(event) => setForm({ ...form, brand: event.target.value, companyId: '' })} />
         </label>
         <label className="field">Generic name
           <input value={form.genericName} onChange={(event) => setForm({ ...form, genericName: event.target.value })} placeholder="e.g. Paracetamol" />
@@ -931,7 +1115,7 @@ export function MedicinesPage() {
           <input value={form.strength} onChange={(event) => setForm({ ...form, strength: event.target.value })} placeholder="e.g. 500mg" />
         </label>
         <label className="field">Category
-          <select value={form.category} onChange={(event) => setForm({ ...form, category: event.target.value })}>
+          <select value={form.category} onChange={(event) => setForm({ ...form, category: event.target.value, categoryId: categoryItems.find((c) => c.name === event.target.value)?.id || '' })}>
             {categories.map((category) => (
               <option key={category} value={category}>{category}</option>
             ))}
