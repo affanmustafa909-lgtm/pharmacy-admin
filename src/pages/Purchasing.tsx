@@ -813,9 +813,16 @@ export function PurchasingPage() {
         </div>
       </div>
 
-      <div className="btn-row" style={{ marginBottom: 16 }}>
+      <div className="hub-tabs" role="tablist" aria-label="Purchasing sections">
         {tabs.map((item) => (
-          <button key={item.id} className={tab === item.id ? 'chip is-on' : 'chip'} type="button" onClick={() => setTab(item.id)}>
+          <button
+            key={item.id}
+            role="tab"
+            aria-selected={tab === item.id}
+            className={tab === item.id ? 'hub-tab is-on' : 'hub-tab'}
+            type="button"
+            onClick={() => setTab(item.id)}
+          >
             {item.label}
           </button>
         ))}

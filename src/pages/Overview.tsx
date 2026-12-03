@@ -89,26 +89,26 @@ export function OverviewPage() {
         </div>
       </div>
       {data.dashboardCounts ? (
-        <section className="grid-4" style={{ marginBottom: 16, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12 }}>
-          <article className="card lift">
-            <div className="stat-top">Pending Rx</div>
-            <div className="stat-value">{data.dashboardCounts.pendingRx}</div>
+        <section className="dash-metric-grid" aria-label="Dashboard metrics">
+          <article className="metric-tile lift">
+            <small>Pending Rx</small>
+            <div className="metric-value">{data.dashboardCounts.pendingRx}</div>
           </article>
-          <article className="card lift">
-            <div className="stat-top">Low stock</div>
-            <div className="stat-value">{data.dashboardCounts.lowStock}</div>
+          <article className="metric-tile lift">
+            <small>Low stock</small>
+            <div className="metric-value">{data.dashboardCounts.lowStock}</div>
           </article>
-          <article className="card lift">
-            <div className="stat-top">Expired</div>
-            <div className="stat-value">{expiredCount}</div>
+          <article className="metric-tile lift">
+            <small>Expired</small>
+            <div className="metric-value">{expiredCount}</div>
           </article>
-          <article className="card lift">
-            <div className="stat-top">Expiring ≤ {EXPIRY_SOON_DAYS} days</div>
-            <div className="stat-value">{soonCount}</div>
+          <article className="metric-tile lift">
+            <small>Expiring ≤ {EXPIRY_SOON_DAYS} days</small>
+            <div className="metric-value">{soonCount}</div>
           </article>
-          <article className="card lift">
-            <div className="stat-top">Orders today</div>
-            <div className="stat-value">{data.dashboardCounts.ordersToday}</div>
+          <article className="metric-tile lift">
+            <small>Orders today</small>
+            <div className="metric-value">{data.dashboardCounts.ordersToday}</div>
           </article>
         </section>
       ) : null}
@@ -272,7 +272,7 @@ export function OverviewPage() {
       </section>
 
       <OrderDetail order={openOrder} onClose={() => setOpenId(null)} />
-      <Modal open={payoutOpen} title="Record a payout" subtitle="Demo only — this stays in the dashboard until an API is connected." onClose={() => setPayoutOpen(false)}>
+      <Modal open={payoutOpen} title="Record a payout" subtitle="Saves to the admin ledger for this session’s connected API." onClose={() => setPayoutOpen(false)}>
         <label className="field">Amount
           <input inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} />
         </label>

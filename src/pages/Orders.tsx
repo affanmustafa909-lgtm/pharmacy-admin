@@ -87,27 +87,28 @@ export function OrdersPage() {
         </article>
       </section>
 
-      <article className="card">
-        <div className="table-head">
-          <div className="inline-actions">
-            {FILTERS.map((filter) => (
-              <button key={filter.id} className={status === filter.id ? 'chip is-on' : 'chip'} type="button" onClick={() => setStatus(filter.id)}>
-                {filter.label}
-              </button>
-            ))}
-            <button
-              className={unassignedOnly ? 'chip is-on' : 'chip'}
-              type="button"
-              onClick={() => setUnassignedOnly((value) => !value)}
-            >
-              Unassigned
+      <div className="page-toolbar">
+        <div className="inline-actions">
+          {FILTERS.map((filter) => (
+            <button key={filter.id} className={status === filter.id ? 'chip is-on' : 'chip'} type="button" onClick={() => setStatus(filter.id)}>
+              {filter.label}
             </button>
-          </div>
-          <label className="search">
-            <span className="sr-only">Search orders</span>
-            <input placeholder="Search" value={query} onChange={(event) => setQuery(event.target.value)} />
-          </label>
+          ))}
+          <button
+            className={unassignedOnly ? 'chip is-on' : 'chip'}
+            type="button"
+            onClick={() => setUnassignedOnly((value) => !value)}
+          >
+            Unassigned
+          </button>
         </div>
+        <label className="search">
+          <span className="sr-only">Search orders</span>
+          <input placeholder="Search orders, customer, rider…" value={query} onChange={(event) => setQuery(event.target.value)} />
+        </label>
+      </div>
+
+      <article className="card table-card" style={{ padding: 16 }}>
         <OrderTable orders={orders} onOpen={setOpenId} />
       </article>
       <OrderDetail order={data.orders.find((order) => order.id === openId) ?? null} onClose={() => setOpenId(null)} />

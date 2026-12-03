@@ -1,11 +1,15 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Send } from 'lucide-react'
 import { useDashboard } from '../context/DashboardContext'
 import { hashQuery } from '../nav'
 
 export function MessagesPage() {
-  const { snapshot, sendMessage } = useDashboard()
-  const threads = snapshot!.threads
+  const { snapshot, sendMessage, activeStoreId } = useDashboard()
+  const threads = useMemo(() => {
+    const all = snapshot?.threads ?? []
+    if (!activeStoreId) return all
+    return all.filter((thread) => !thread.storeId || thread.storeId === activeStoreId)
+  }, [snapshot?.threads, activeStoreId])
   const preset = hashQuery('thread')
   const [selected, setSelected] = useState(preset || threads[0]?.id || '')
   const [draft, setDraft] = useState('')
@@ -18,11 +22,15 @@ export function MessagesPage() {
           <h1>Messages</h1>
           <p className="sub">Patient conversations from the mobile app.</p>
         </div>
+        <span className="count-pill">{threads.length} threads</span>
       </div>
-      <section className="split-2">
+      <section className="split-2 messages-layout">
         <article className="card">
           <h2>Inbox</h2>
           <div className="threads mt">
+            {threads.length === 0 ? (
+              <p className="sub">No conversations for this workspace.</p>
+            ) : null}
             {threads.map((item) => (
               <button key={item.id} className={thread?.id === item.id ? 'thread-btn is-on' : 'thread-btn'} type="button" onClick={() => setSelected(item.id)}>
                 <span>

@@ -635,20 +635,20 @@ export function MedicinesPage() {
         </div>
       </div>
 
-      <div className="btn-row" style={{ marginBottom: 16 }}>
+      <div className="page-toolbar">
         <input
-          className="select"
-          style={{ minWidth: 240 }}
           value={search}
           onChange={(event) => setSearch(event.target.value)}
           placeholder="Search name, SKU, brand, batch…"
           aria-label="Search medicines"
         />
-        {(['all', 'in_stock', 'low', 'out', 'expiring', 'expired'] as const).map((filter) => (
-          <button key={filter} className={stockFilter === filter ? 'chip is-on' : 'chip'} type="button" onClick={() => setStockFilter(filter)}>
-            {{ all: 'All stock', in_stock: 'In stock', low: 'Low stock', out: 'Out of stock', expiring: 'Expiring soon', expired: 'Expired' }[filter]}
-          </button>
-        ))}
+        <div className="inline-actions">
+          {(['all', 'in_stock', 'low', 'out', 'expiring', 'expired'] as const).map((filter) => (
+            <button key={filter} className={stockFilter === filter ? 'chip is-on' : 'chip'} type="button" onClick={() => setStockFilter(filter)}>
+              {{ all: 'All stock', in_stock: 'In stock', low: 'Low stock', out: 'Out of stock', expiring: 'Expiring soon', expired: 'Expired' }[filter]}
+            </button>
+          ))}
+        </div>
         <span className="count-pill">
           {medicines.length} shown
           {low.length ? ` · ${low.length} low` : ''}
@@ -663,16 +663,16 @@ export function MedicinesPage() {
           <div className="block-head">
             <h2>Stock alerts</h2>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
+          <div className="metric-grid" style={{ marginBottom: 0 }}>
             {alertTiles.map((tile) => (
               <button
                 key={tile.key}
                 type="button"
-                className="btn-soft"
-                style={{ textAlign: 'left', padding: 14, opacity: tile.list.length ? 1 : 0.5 }}
+                className="metric-tile"
+                style={{ textAlign: 'left', cursor: 'pointer', opacity: tile.list.length ? 1 : 0.55, border: '1px solid var(--line)' }}
                 onClick={() => setStockFilter(tile.key)}
               >
-                <strong style={{ fontSize: 22, color: tile.list.length ? '#d92d20' : undefined }}>{tile.list.length}</strong>
+                <strong className="metric-value" style={{ color: tile.list.length ? 'var(--bad)' : undefined }}>{tile.list.length}</strong>
                 <div>{tile.label}</div>
                 <small>{tile.list.slice(0, 3).map((item) => item.name).join(', ')}{tile.list.length > 3 ? '…' : ''}</small>
               </button>

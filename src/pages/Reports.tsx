@@ -38,12 +38,6 @@ interface ReportSummary {
   charges: { delivery: number; service: number; bfp: number }
 }
 
-const tileStyle = {
-  border: '1px solid rgba(128,128,128,0.25)',
-  borderRadius: 12,
-  padding: 14,
-} as const
-
 /** Dates are read in the person's own time zone, so "23 Nov" means 23 Nov on their clock. */
 function startOfDay(date: string) {
   return new Date(`${date}T00:00:00`).toISOString()
@@ -212,21 +206,21 @@ export function ReportsPage() {
         </p>
         {summary ? (
           <>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 12, marginTop: 12 }}>
+            <div className="report-metric-grid">
               {tiles.map((tile) => (
-                <div key={tile.label} style={tileStyle}>
+                <div key={tile.label} className="report-metric">
                   <small>{tile.label}</small>
-                  <div style={{ fontSize: 22, fontWeight: 700 }}>{money(tile.bucket.total)}</div>
+                  <div className="metric-value">{money(tile.bucket.total)}</div>
                   <div className="sub">{tile.bucket.count} {tile.bucket.count === 1 ? 'order' : 'orders'}</div>
                   <div className="sub" style={{ marginTop: 6 }}>{tile.note}</div>
                 </div>
               ))}
             </div>
             <h3 style={{ marginTop: 16 }}>Charges on completed orders</h3>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 12, marginTop: 8 }}>
-              <div style={tileStyle}><small>Delivery</small><div style={{ fontSize: 20, fontWeight: 700 }}>{money(summary.charges.delivery)}</div></div>
-              <div style={tileStyle}><small>Service</small><div style={{ fontSize: 20, fontWeight: 700 }}>{money(summary.charges.service)}</div></div>
-              <div style={tileStyle}><small>BFP</small><div style={{ fontSize: 20, fontWeight: 700 }}>{money(summary.charges.bfp)}</div></div>
+            <div className="report-metric-grid">
+              <div className="report-metric"><small>Delivery</small><div className="metric-value">{money(summary.charges.delivery)}</div></div>
+              <div className="report-metric"><small>Service</small><div className="metric-value">{money(summary.charges.service)}</div></div>
+              <div className="report-metric"><small>BFP</small><div className="metric-value">{money(summary.charges.bfp)}</div></div>
             </div>
             <p className="sub" style={{ marginTop: 12 }}>
               An order can be both Completed and Unpaid, so the four boxes are not meant to add up to one total.
