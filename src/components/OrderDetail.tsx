@@ -1,9 +1,19 @@
 import { useEffect, useState } from 'react'
 import { Modal } from './Modal'
+import { canAssignOrReassignRider } from '../lib/deliveryOps'
 import { formatWhen, isPickupOrder, money, orderFlowStatuses, orderLabel } from '../lib/format'
 import { useDashboard } from '../context/DashboardContext'
 import { apiFetch } from '../services/http'
 import type { AdminOrder, OrderStatus } from '../types'
+
+type DeliveryProofRow = {
+  id: string
+  riderId: string
+  riderName: string
+  mimeType: string
+  byteSize: number
+  createdAt: string
+}
 
 function nextActions(order: AdminOrder): { label: string; status: OrderStatus }[] {
   const pickup = isPickupOrder(order)
@@ -45,17 +55,30 @@ function isCodOrder(order: AdminOrder) {
   return label === 'cash on delivery' || label === 'cod' || label === 'cash'
 }
 
+function formatBytes(bytes: number) {
+  if (!Number.isFinite(bytes) || bytes < 0) return '—'
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
 export function OrderDetail({ order, onClose }: { order: AdminOrder | null; onClose: () => void }) {
   const { updateOrderStatus, assignOrderRider, notify } = useDashboard()
   const actions = order ? nextActions(order) : []
   const [riders, setRiders] = useState<RiderOption[]>([])
   const [selectedRiderId, setSelectedRiderId] = useState('')
   const [assigning, setAssigning] = useState(false)
+  const [proofs, setProofs] = useState<DeliveryProofRow[]>([])
+  const [proofsLoading, setProofsLoading] = useState(false)
+  const [proofsError, setProofsError] = useState('')
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const [previewLabel, setPreviewLabel] = useState('')
+  const [proofBusyId, setProofBusyId] = useState<string | null>(null)
 
   useEffect(() => {
     setSelectedRiderId('')
     setRiders([])
-    if (!order?.pharmacyId || isPickupOrder(order) || order.status !== 'placed') return
+    if (!order?.pharmacyId || !canAssignOrReassignRider(order)) return
     let cancelled = false
     void apiFetch(`/admin/riders?storeId=${encodeURIComponent(order.pharmacyId)}`)
       .then((payload) => {
@@ -71,15 +94,85 @@ export function OrderDetail({ order, onClose }: { order: AdminOrder | null; onCl
     return () => {
       cancelled = true
     }
-  }, [order?.id, order?.pharmacyId, order?.status, order?.deliveryType, notify])
+  }, [order?.id, order?.pharmacyId, order?.status, order?.deliveryType, order?.riderId, notify])
 
-  const canAssign =
-    order &&
-    !isPickupOrder(order) &&
-    (order.status === 'placed' ||
-      order.status === 'preparing' ||
-      order.status === 'out_for_delivery') &&
+  useEffect(() => {
+    setProofs([])
+    setProofsError('')
+    setPreviewUrl((current) => {
+      if (current) URL.revokeObjectURL(current)
+      return null
+    })
+    setPreviewLabel('')
+    if (!order?.id || isPickupOrder(order)) return
+    let cancelled = false
+    setProofsLoading(true)
+    void apiFetch(`/admin/orders/${encodeURIComponent(order.id)}/delivery-proofs`)
+      .then((payload) => {
+        if (cancelled) return
+        setProofs(((payload as { proofs?: DeliveryProofRow[] }).proofs) || [])
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setProofs([])
+          setProofsError(err instanceof Error ? err.message : 'Could not load delivery proofs')
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setProofsLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [order?.id, order?.deliveryType])
+
+  useEffect(() => {
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl)
+    }
+  }, [previewUrl])
+
+  const showAssign = Boolean(order && canAssignOrReassignRider(order))
+  const canSubmitAssign =
+    showAssign &&
+    Boolean(selectedRiderId) &&
+    selectedRiderId !== (order?.riderId || '') &&
     riders.length > 0
+
+  async function openProof(proof: DeliveryProofRow, mode: 'preview' | 'download') {
+    if (!order) return
+    setProofBusyId(proof.id)
+    try {
+      const blob = (await apiFetch(
+        `/admin/orders/${encodeURIComponent(order.id)}/delivery-proofs/${encodeURIComponent(proof.id)}`,
+      )) as Blob
+      const url = URL.createObjectURL(blob)
+      if (mode === 'download') {
+        const anchor = document.createElement('a')
+        const ext = proof.mimeType.includes('png')
+          ? 'png'
+          : proof.mimeType.includes('webp')
+            ? 'webp'
+            : 'jpg'
+        anchor.href = url
+        anchor.download = `delivery-proof-${order.id}-${proof.id.slice(0, 8)}.${ext}`
+        document.body.appendChild(anchor)
+        anchor.click()
+        anchor.remove()
+        URL.revokeObjectURL(url)
+        return
+      }
+      setPreviewUrl((current) => {
+        if (current) URL.revokeObjectURL(current)
+        return url
+      })
+      setPreviewLabel(`Uploaded ${formatWhen(proof.createdAt)} · ${proof.riderName}`)
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not open delivery proof')
+    } finally {
+      setProofBusyId(null)
+    }
+  }
 
   return (
     <Modal
@@ -257,6 +350,100 @@ export function OrderDetail({ order, onClose }: { order: AdminOrder | null; onCl
               ))}
               <div className="profile-stat order-final-row"><span>Final total</span><b>{money(order.total)}</b></div>
 
+              {!isPickupOrder(order) ? (
+                <>
+                  <h4 className="detail-section">Delivery proof</h4>
+                  {proofsLoading ? <p className="sub">Loading proofs…</p> : null}
+                  {!proofsLoading && proofsError ? (
+                    <p className="sub" style={{ color: 'var(--bad)' }}>
+                      {proofsError}
+                    </p>
+                  ) : null}
+                  {!proofsLoading && !proofsError && proofs.length === 0 ? (
+                    <p className="sub">No proof of delivery uploaded for this order.</p>
+                  ) : null}
+                  {!proofsLoading && !proofsError && proofs.length > 0 ? (
+                    <div className="table-wrap">
+                      <table className="table-static">
+                        <thead>
+                          <tr>
+                            <th>Uploaded</th>
+                            <th>Rider</th>
+                            <th>Type</th>
+                            <th>Size</th>
+                            <th />
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {proofs.map((proof) => (
+                            <tr key={proof.id}>
+                              <td>{formatWhen(proof.createdAt)}</td>
+                              <td>{proof.riderName || '—'}</td>
+                              <td>{proof.mimeType}</td>
+                              <td>{formatBytes(proof.byteSize)}</td>
+                              <td>
+                                <div className="btn-row" style={{ flexWrap: 'wrap' }}>
+                                  <button
+                                    className="btn-soft"
+                                    type="button"
+                                    disabled={proofBusyId === proof.id}
+                                    onClick={() => void openProof(proof, 'preview')}
+                                  >
+                                    {proofBusyId === proof.id ? 'Opening…' : 'Preview'}
+                                  </button>
+                                  <button
+                                    className="btn-soft"
+                                    type="button"
+                                    disabled={proofBusyId === proof.id}
+                                    onClick={() => void openProof(proof, 'download')}
+                                  >
+                                    Download
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : null}
+                  {previewUrl ? (
+                    <div style={{ marginTop: 12 }}>
+                      <p className="sub" style={{ marginBottom: 8 }}>
+                        {previewLabel}
+                      </p>
+                      <img
+                        src={previewUrl}
+                        alt="Delivery proof"
+                        style={{
+                          maxWidth: '100%',
+                          maxHeight: 320,
+                          objectFit: 'contain',
+                          border: '1px solid var(--line, #ddd)',
+                          borderRadius: 8,
+                          background: '#f8f8f8',
+                        }}
+                      />
+                      <div className="btn-row" style={{ marginTop: 8 }}>
+                        <button
+                          className="btn-soft"
+                          type="button"
+                          onClick={() => {
+                            setPreviewUrl((current) => {
+                              if (current) URL.revokeObjectURL(current)
+                              return null
+                            })
+                            setPreviewLabel('')
+                          }}
+                        >
+                          Close preview
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+                </>
+              ) : null}
+
               {order.activities && order.activities.length > 0 ? (
                 <>
                   <h4 className="detail-section">Activity / rejection history</h4>
@@ -288,8 +475,8 @@ export function OrderDetail({ order, onClose }: { order: AdminOrder | null; onCl
             </div>
           </div>
 
-          {canAssign ? (
-            <div className="modal-actions" style={{ marginBottom: 12 }}>
+          {showAssign ? (
+            <div className="modal-actions" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
               <label className="search" style={{ flex: 1 }}>
                 <span className="sr-only">Assign rider</span>
                 <select
@@ -301,20 +488,22 @@ export function OrderDetail({ order, onClose }: { order: AdminOrder | null; onCl
                   <option value="">
                     {order.riderName ? `Reassign (current: ${order.riderName})` : 'Select rider to assign'}
                   </option>
-                  {riders.map((rider) => (
-                    <option key={rider.id} value={rider.id}>
-                      {rider.name}
-                      {rider.vehicle ? ` · ${rider.vehicle}` : ''}
-                    </option>
-                  ))}
+                  {riders
+                    .filter((rider) => rider.id !== order.riderId)
+                    .map((rider) => (
+                      <option key={rider.id} value={rider.id}>
+                        {rider.name}
+                        {rider.vehicle ? ` · ${rider.vehicle}` : ''}
+                      </option>
+                    ))}
                 </select>
               </label>
               <button
                 className="btn-dark"
                 type="button"
-                disabled={!selectedRiderId || assigning}
+                disabled={!canSubmitAssign || assigning}
                 onClick={() => {
-                  if (!selectedRiderId) return
+                  if (!canSubmitAssign) return
                   setAssigning(true)
                   void assignOrderRider(order.id, selectedRiderId)
                     .then((ok) => {
@@ -325,6 +514,11 @@ export function OrderDetail({ order, onClose }: { order: AdminOrder | null; onCl
               >
                 {assigning ? 'Assigning…' : order.riderId ? 'Reassign rider' : 'Assign rider'}
               </button>
+              {riders.length === 0 ? (
+                <p className="sub" style={{ width: '100%', margin: 0 }}>
+                  No approved active riders for this pharmacy.
+                </p>
+              ) : null}
             </div>
           ) : null}
 

@@ -39,6 +39,12 @@ export async function apiFetch(path: string, init: RequestInit = {}) {
   return response.blob()
 }
 
+/** Fetch a private media path with Bearer auth and return an object URL (caller should revoke). */
+export async function fetchPrivateObjectUrl(path: string) {
+  const blob = (await apiFetch(path)) as Blob
+  return { url: URL.createObjectURL(blob), type: blob.type || '' }
+}
+
 export async function login(email: string, password: string) {
   const response = await fetch(`${API_BASE}/auth/login`, {
     method: 'POST',

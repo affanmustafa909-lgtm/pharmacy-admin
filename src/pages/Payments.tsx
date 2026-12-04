@@ -103,8 +103,8 @@ export function PaymentsPage() {
         </article>
       </section>
 
-      <div className="toolbar" style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
-        <select value={status} onChange={(event) => setStatus(event.target.value as typeof status)}>
+      <div className="toolbar">
+        <select value={status} onChange={(event) => setStatus(event.target.value as typeof status)} aria-label="Payment status">
           <option value="all">All statuses</option>
           <option value="succeeded">Successful</option>
           <option value="failed">Failed</option>
@@ -113,7 +113,7 @@ export function PaymentsPage() {
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           placeholder="Search txn, order, customer…"
-          style={{ minWidth: 240 }}
+          aria-label="Search payments"
         />
       </div>
 
@@ -121,6 +121,7 @@ export function PaymentsPage() {
         {rows.length === 0 ? (
           <div className="empty">{loading ? 'Loading payments…' : 'No payment transactions yet.'}</div>
         ) : (
+          <div className="table-wrap">
           <table>
             <thead>
               <tr>
@@ -150,7 +151,11 @@ export function PaymentsPage() {
                     {row.cardBrand ? `${row.cardBrand} •••• ${row.cardLast4}` : '—'}
                   </td>
                   <td>
-                    <span className={`pill ${row.status === 'succeeded' ? 'ok' : row.status === 'failed' ? 'warn' : ''}`}>
+                    <span
+                      className={`status-pill ${
+                        row.status === 'succeeded' ? 'is-good' : row.status === 'failed' ? 'is-bad' : 'is-warn'
+                      }`}
+                    >
                       {row.status}
                     </span>
                     {row.failureMessage ? <div className="sub">{row.failureMessage}</div> : null}
@@ -166,6 +171,7 @@ export function PaymentsPage() {
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </div>
     </>

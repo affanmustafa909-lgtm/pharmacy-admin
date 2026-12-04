@@ -4,7 +4,7 @@ import { Modal } from '../components/Modal'
 import { Toggle } from '../components/Toggle'
 import { useDashboard } from '../context/DashboardContext'
 import { money, storeStatusLabel } from '../lib/format'
-import { API_BASE, apiFetch } from '../services/http'
+import { apiFetch, fetchPrivateObjectUrl } from '../services/http'
 import type { PharmacyFee, StoreStatus } from '../types'
 
 function normalizeCode(code: string) {
@@ -70,9 +70,12 @@ interface RiderRow {
   storeId?: string | null
 }
 
-function docUrl(path?: string) {
-  if (!path) return ''
-  return path.startsWith('http') ? path : `${API_BASE}${path}`
+async function openPrivateDoc(path?: string) {
+  if (!path) return
+  const { url } = path.startsWith('http')
+    ? { url: path }
+    : await fetchPrivateObjectUrl(path)
+  window.open(url, '_blank', 'noopener,noreferrer')
 }
 
 function percentBaseLabel(base: string | null | undefined) {
@@ -444,34 +447,31 @@ export function PharmaciesPage() {
                   </p>
                   <div className="btn-row" style={{ marginTop: 8 }}>
                     {rider.idDocumentUrl ? (
-                      <a
+                      <button
                         className="btn-soft"
-                        href={docUrl(rider.idDocumentUrl)}
-                        target="_blank"
-                        rel="noreferrer"
+                        type="button"
+                        onClick={() => void openPrivateDoc(rider.idDocumentUrl)}
                       >
                         ID doc
-                      </a>
+                      </button>
                     ) : null}
                     {rider.licenseDocumentUrl ? (
-                      <a
+                      <button
                         className="btn-soft"
-                        href={docUrl(rider.licenseDocumentUrl)}
-                        target="_blank"
-                        rel="noreferrer"
+                        type="button"
+                        onClick={() => void openPrivateDoc(rider.licenseDocumentUrl)}
                       >
                         License
-                      </a>
+                      </button>
                     ) : null}
                     {rider.vehicleDocumentUrl ? (
-                      <a
+                      <button
                         className="btn-soft"
-                        href={docUrl(rider.vehicleDocumentUrl)}
-                        target="_blank"
-                        rel="noreferrer"
+                        type="button"
+                        onClick={() => void openPrivateDoc(rider.vehicleDocumentUrl)}
                       >
                         Vehicle
-                      </a>
+                      </button>
                     ) : null}
                   </div>
                 </div>
@@ -1505,30 +1505,29 @@ export function PharmaciesPage() {
         ) : null}
       </div>
 
-      <div className="btn-row" style={{ marginBottom: 16 }}>
+      <div className="page-toolbar">
         <input
-          className="select"
-          style={{ minWidth: 220 }}
           value={storeQuery}
           onChange={(event) => setStoreQuery(event.target.value)}
           placeholder="Search name or code"
           aria-label="Search stores"
         />
-
-        {(
-          ['all', 'draft', 'active', 'paused', 'archived'] as const
-        ).map((filter) => (
-          <button
-            key={filter}
-            className={
-              statusFilter === filter ? 'chip is-on' : 'chip'
-            }
-            type="button"
-            onClick={() => setStatusFilter(filter)}
-          >
-            {filter === 'all' ? 'All' : storeStatusLabel(filter)}
-          </button>
-        ))}
+        <div className="inline-actions">
+          {(
+            ['all', 'draft', 'active', 'paused', 'archived'] as const
+          ).map((filter) => (
+            <button
+              key={filter}
+              className={
+                statusFilter === filter ? 'chip is-on' : 'chip'
+              }
+              type="button"
+              onClick={() => setStatusFilter(filter)}
+            >
+              {filter === 'all' ? 'All' : storeStatusLabel(filter)}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Stores Table */}
