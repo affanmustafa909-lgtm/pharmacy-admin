@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import { MapPin, Phone, Star } from 'lucide-react'
+import { MapPin, Pencil, Phone, Star } from 'lucide-react'
 import { Modal } from '../components/Modal'
 import { Toggle } from '../components/Toggle'
 import { useDashboard } from '../context/DashboardContext'
 import { money, storeStatusLabel } from '../lib/format'
 import { apiFetch, fetchPrivateObjectUrl } from '../services/http'
-import type { PharmacyFee, StoreStatus } from '../types'
+import type { PharmacyFee, PharmacyLocation, StoreStatus } from '../types'
 
 function normalizeCode(code: string) {
   return code.trim().toUpperCase()
@@ -137,12 +137,93 @@ const emptyCreate = () => ({
   code: '',
   name: '',
   address: '',
+  city: '',
+  country: 'Pakistan',
+  deliveryCities: '',
   openUntil: '9:00 PM',
   phone: '',
   pharmacist: '',
+  mapLat: '',
+  mapLng: '',
   standardDelivery: '3.50',
   expressDelivery: '6.50',
 })
+
+type EditStoreForm = {
+  name: string
+  address: string
+  city: string
+  country: string
+  deliveryCities: string
+  openUntil: string
+  phone: string
+  pharmacist: string
+  mapLat: string
+  mapLng: string
+  status: StoreStatus
+  isOpen: boolean
+  acceptingOrders: boolean
+  weeklyHours: Record<string, { open: string; close: string } | null>
+}
+
+function emptyEditForm(): EditStoreForm {
+  return {
+    name: '',
+    address: '',
+    city: '',
+    country: 'Pakistan',
+    deliveryCities: '',
+    openUntil: '9:00 PM',
+    phone: '',
+    pharmacist: '',
+    mapLat: '',
+    mapLng: '',
+    status: 'draft',
+    isOpen: false,
+    acceptingOrders: false,
+    weeklyHours: {},
+  }
+}
+
+function editFormFromStore(store: PharmacyLocation): EditStoreForm {
+  return {
+    name: store.name ?? '',
+    address: store.address ?? '',
+    city: store.city ?? '',
+    country: store.country?.trim() || 'Pakistan',
+    deliveryCities: (store.deliveryCities ?? []).join(', '),
+    openUntil: store.openUntil ?? '9:00 PM',
+    phone: store.phone ?? '',
+    pharmacist: store.pharmacist ?? '',
+    mapLat: store.mapLat != null ? String(store.mapLat) : '',
+    mapLng: store.mapLng != null ? String(store.mapLng) : '',
+    status: store.status ?? 'active',
+    isOpen: Boolean(store.isOpen),
+    acceptingOrders: store.acceptingOrders !== false,
+    weeklyHours: store.weeklyHours ?? {},
+  }
+}
+
+function isPakistanMapPair(lat: number, lng: number) {
+  return (
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    lat >= 23.6 &&
+    lat <= 37.2 &&
+    lng >= 60.85 &&
+    lng <= 77.15
+  )
+}
+
+function formatCloseAsOpenUntil(close: string): string {
+  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(close.trim())
+  if (!match) return close
+  const hour = Number(match[1])
+  const minute = match[2]
+  const period = hour >= 12 ? 'PM' : 'AM'
+  const display = hour % 12 || 12
+  return `${display}:${minute} ${period}`
+}
 
 const scheduleDays = [
   { key: 'mon', label: 'Monday' },
@@ -173,6 +254,10 @@ export function PharmaciesPage() {
 
   const [createOpen, setCreateOpen] = useState(false)
   const [createForm, setCreateForm] = useState(emptyCreate)
+  const [editOpen, setEditOpen] = useState(false)
+  const [editStoreId, setEditStoreId] = useState<string | null>(null)
+  const [editForm, setEditForm] = useState<EditStoreForm>(emptyEditForm)
+  const [editSaving, setEditSaving] = useState(false)
 
   const [services, setServices] = useState<ServiceRow[]>([])
   const [rules, setRules] = useState<RuleRow[]>([])
@@ -203,9 +288,23 @@ export function PharmaciesPage() {
 
   const [areaForm, setAreaForm] = useState({
     city: '',
-    country: '',
+    country: 'Pakistan',
     maxDeliveryDistanceKm: '30',
+    deliveryCities: '',
+    mapLat: '',
+    mapLng: '',
   })
+  const [optionForms, setOptionForms] = useState<
+    {
+      id: string
+      type: string
+      label: string
+      available: boolean
+      fee: string
+      etaMinutes: string
+      deliveryArea: string
+    }[]
+  >([])
   const [weeklyHours, setWeeklyHours] = useState<
     Record<string, { open: string; close: string } | null>
   >({})
@@ -216,10 +315,33 @@ export function PharmaciesPage() {
     if (!activeStore) return
     setAreaForm({
       city: activeStore.city ?? '',
-      country: activeStore.country ?? '',
+      country: activeStore.country?.trim() || 'Pakistan',
       maxDeliveryDistanceKm: String(activeStore.maxDeliveryDistanceKm ?? 30),
+      deliveryCities: (activeStore.deliveryCities ?? []).join(', '),
+      mapLat: activeStore.mapLat != null ? String(activeStore.mapLat) : '',
+      mapLng: activeStore.mapLng != null ? String(activeStore.mapLng) : '',
     })
-  }, [activeStore?.id, activeStore?.city, activeStore?.country, activeStore?.maxDeliveryDistanceKm])
+    setOptionForms(
+      (activeStore.deliveryOptions ?? []).map((option) => ({
+        id: option.id,
+        type: option.type,
+        label: option.label,
+        available: option.available,
+        fee: String(option.fee),
+        etaMinutes: String(option.etaMinutes),
+        deliveryArea: option.deliveryArea ?? '',
+      })),
+    )
+  }, [
+    activeStore?.id,
+    activeStore?.city,
+    activeStore?.country,
+    activeStore?.maxDeliveryDistanceKm,
+    activeStore?.deliveryCities,
+    activeStore?.mapLat,
+    activeStore?.mapLng,
+    activeStore?.deliveryOptions,
+  ])
 
   useEffect(() => {
     if (!activeStore) return
@@ -345,6 +467,110 @@ export function PharmaciesPage() {
   )
 
   const createPhoneIssue = phoneHint(createForm.phone)
+  const editPhoneIssue = phoneHint(editForm.phone)
+
+  function openEditStore(store: PharmacyLocation) {
+    setEditStoreId(store.id)
+    setEditForm(editFormFromStore(store))
+    setEditOpen(true)
+  }
+
+  async function saveEditStore() {
+    if (!editStoreId) return
+
+    if (!editForm.name.trim()) {
+      notify('Enter the store name')
+      return
+    }
+    if (editForm.address.trim().length < 5) {
+      notify('Enter a full branch address (at least 5 characters)')
+      return
+    }
+    const country = editForm.country.trim() || 'Pakistan'
+    if (country.toLowerCase() !== 'pakistan' && country.toLowerCase() !== 'pk') {
+      notify('Country must be Pakistan')
+      return
+    }
+    if (editPhoneIssue) {
+      notify(editPhoneIssue)
+      return
+    }
+
+    const latRaw = editForm.mapLat.trim()
+    const lngRaw = editForm.mapLng.trim()
+    if ((latRaw && !lngRaw) || (!latRaw && lngRaw)) {
+      notify('Enter both map latitude and longitude, or clear both')
+      return
+    }
+    let mapLat: number | null = null
+    let mapLng: number | null = null
+    if (latRaw || lngRaw) {
+      mapLat = Number(latRaw)
+      mapLng = Number(lngRaw)
+      if (!isPakistanMapPair(mapLat, mapLng)) {
+        notify(
+          'Map pin must be inside Pakistan (lat 23.6–37.2, lng 60.85–77.15), or cleared',
+        )
+        return
+      }
+    }
+
+    const deliveryCities = editForm.deliveryCities
+      .split(/[,;/|]+/)
+      .map((part) => part.trim())
+      .filter(Boolean)
+
+    const weeklyHours: Record<string, { open: string; close: string } | null> = {}
+    for (const day of scheduleDays) {
+      const row = editForm.weeklyHours[day.key]
+      if (!row?.open?.trim() || !row?.close?.trim()) {
+        weeklyHours[day.key] = null
+        continue
+      }
+      weeklyHours[day.key] = {
+        open: row.open.trim(),
+        close: row.close.trim(),
+      }
+    }
+
+    const closes = Object.values(weeklyHours)
+      .map((row) => row?.close)
+      .filter((value): value is string => Boolean(value))
+    const openUntil =
+      editForm.openUntil.trim() ||
+      (closes.length ? formatCloseAsOpenUntil(closes[closes.length - 1]) : '9:00 PM')
+
+    setEditSaving(true)
+    try {
+      const ok = await updatePharmacy(editStoreId, {
+        name: editForm.name.trim(),
+        address: editForm.address.trim(),
+        city: editForm.city.trim(),
+        country,
+        phone: editForm.phone.trim(),
+        pharmacist: editForm.pharmacist.trim(),
+        openUntil,
+        deliveryCities,
+        mapLat,
+        mapLng,
+        status: editForm.status,
+        isOpen: editForm.isOpen,
+        acceptingOrders: editForm.acceptingOrders,
+        weeklyHours,
+      })
+      if (!ok) return
+      if (mapLat == null || mapLng == null) {
+        notify(
+          'Saved in Admin. Customer app will hide this store until a verified Pakistan map pin (lat + lng) is set.',
+        )
+      }
+      setEditOpen(false)
+      setEditStoreId(null)
+      await reload()
+    } finally {
+      setEditSaving(false)
+    }
+  }
 
   async function setStoreStatus(
     id: string,
@@ -358,6 +584,263 @@ export function PharmaciesPage() {
 
     await reload()
   }
+
+  const editStoreModal = (
+    <Modal
+      open={editOpen}
+      title="Edit store"
+      subtitle="Update verified branch details. Leave map fields empty until a real Pakistan pin is confirmed — do not invent coordinates."
+      onClose={() => {
+        if (editSaving) return
+        setEditOpen(false)
+        setEditStoreId(null)
+      }}
+    >
+      <label className="field">
+        Store name
+        <input
+          value={editForm.name}
+          onChange={(event) =>
+            setEditForm({ ...editForm, name: event.target.value })
+          }
+        />
+      </label>
+
+      <label className="field">
+        Full branch address
+        <input
+          value={editForm.address}
+          onChange={(event) =>
+            setEditForm({ ...editForm, address: event.target.value })
+          }
+          placeholder="Verified Pakistan street address"
+        />
+      </label>
+
+      <div className="split-2">
+        <label className="field">
+          City (Pakistan)
+          <input
+            value={editForm.city}
+            onChange={(event) =>
+              setEditForm({ ...editForm, city: event.target.value })
+            }
+            placeholder="Only if verified"
+          />
+        </label>
+        <label className="field">
+          Country
+          <input
+            value={editForm.country}
+            onChange={(event) =>
+              setEditForm({ ...editForm, country: event.target.value })
+            }
+            placeholder="Pakistan"
+          />
+        </label>
+      </div>
+
+      <div className="split-2">
+        <label className="field">
+          Phone number
+          <input
+            value={editForm.phone}
+            onChange={(event) =>
+              setEditForm({ ...editForm, phone: event.target.value })
+            }
+            placeholder="Verified store phone"
+          />
+        </label>
+        <label className="field">
+          Pharmacist / contact
+          <input
+            value={editForm.pharmacist}
+            onChange={(event) =>
+              setEditForm({ ...editForm, pharmacist: event.target.value })
+            }
+          />
+        </label>
+      </div>
+
+      {editPhoneIssue ? (
+        <p className="sub" style={{ color: 'var(--danger, #c2410c)' }}>
+          {editPhoneIssue}
+        </p>
+      ) : null}
+
+      <div className="split-2">
+        <label className="field">
+          Map latitude (Pakistan only)
+          <input
+            value={editForm.mapLat}
+            onChange={(event) =>
+              setEditForm({ ...editForm, mapLat: event.target.value })
+            }
+            placeholder="Leave empty until verified"
+            inputMode="decimal"
+          />
+        </label>
+        <label className="field">
+          Map longitude (Pakistan only)
+          <input
+            value={editForm.mapLng}
+            onChange={(event) =>
+              setEditForm({ ...editForm, mapLng: event.target.value })
+            }
+            placeholder="Leave empty until verified"
+            inputMode="decimal"
+          />
+        </label>
+      </div>
+      <p className="sub">
+        No interactive map picker is available yet. Enter verified lat/lng as a pair, or clear both.
+        Generic metro pins are not verified branch locations.
+      </p>
+
+      <label className="field">
+        Delivery cities (comma-separated)
+        <input
+          value={editForm.deliveryCities}
+          onChange={(event) =>
+            setEditForm({ ...editForm, deliveryCities: event.target.value })
+          }
+          placeholder="Only cities this branch actually delivers to"
+        />
+      </label>
+
+      <label className="field">
+        Open until
+        <input
+          value={editForm.openUntil}
+          onChange={(event) =>
+            setEditForm({ ...editForm, openUntil: event.target.value })
+          }
+          placeholder="9:00 PM"
+        />
+      </label>
+
+      <div className="block-head mt">
+        <h2>Weekly hours</h2>
+        <span className="count-pill">Asia/Karachi</span>
+      </div>
+      <p className="sub">
+        Opening time included; closing time excluded. Leave a day blank for no weekly restriction.
+      </p>
+      <div className="stack">
+        {scheduleDays.map((day) => {
+          const row = editForm.weeklyHours[day.key]
+          return (
+            <div className="split-2" key={day.key}>
+              <label className="field">
+                {day.label} open
+                <input
+                  type="time"
+                  value={row?.open ?? ''}
+                  onChange={(event) =>
+                    setEditForm({
+                      ...editForm,
+                      weeklyHours: {
+                        ...editForm.weeklyHours,
+                        [day.key]: {
+                          open: event.target.value,
+                          close: row?.close ?? '',
+                        },
+                      },
+                    })
+                  }
+                />
+              </label>
+              <label className="field">
+                {day.label} close
+                <input
+                  type="time"
+                  value={row?.close ?? ''}
+                  onChange={(event) =>
+                    setEditForm({
+                      ...editForm,
+                      weeklyHours: {
+                        ...editForm.weeklyHours,
+                        [day.key]: {
+                          open: row?.open ?? '',
+                          close: event.target.value,
+                        },
+                      },
+                    })
+                  }
+                />
+              </label>
+            </div>
+          )
+        })}
+      </div>
+
+      <label className="field mt">
+        Store status
+        <select
+          value={editForm.status}
+          onChange={(event) =>
+            setEditForm({
+              ...editForm,
+              status: event.target.value as StoreStatus,
+            })
+          }
+        >
+          <option value="active">Active</option>
+          <option value="draft">Draft</option>
+          <option value="paused">Paused</option>
+          <option value="archived">Archived</option>
+        </select>
+      </label>
+
+      <div className="inline-actions mt">
+        <Toggle
+          on={editForm.isOpen}
+          label="Store open"
+          onClick={() =>
+            setEditForm({
+              ...editForm,
+              isOpen: !editForm.isOpen,
+              acceptingOrders: !editForm.isOpen
+                ? editForm.acceptingOrders
+                : false,
+            })
+          }
+        />
+        <Toggle
+          on={editForm.acceptingOrders}
+          label="Accepting orders"
+          onClick={() =>
+            setEditForm({
+              ...editForm,
+              acceptingOrders: !editForm.acceptingOrders,
+            })
+          }
+        />
+      </div>
+
+      <div className="modal-actions">
+        <button
+          className="btn-soft"
+          type="button"
+          disabled={editSaving}
+          onClick={() => {
+            setEditOpen(false)
+            setEditStoreId(null)
+          }}
+        >
+          Cancel
+        </button>
+        <button
+          className="btn-dark"
+          type="button"
+          disabled={editSaving}
+          onClick={() => void saveEditStore()}
+        >
+          {editSaving ? 'Saving…' : 'Save store'}
+        </button>
+      </div>
+    </Modal>
+  )
 
   if (activeStore && deskStoreId) {
     const productCount = snapshot!.medicines.filter(
@@ -653,7 +1136,7 @@ export function PharmaciesPage() {
                     phone: event.target.value,
                   })
                 }
-                placeholder="+1 (212) 555-0201"
+                placeholder="+92 300 1234567"
               />
             </label>
 
@@ -740,9 +1223,18 @@ export function PharmaciesPage() {
             <div className="block-head">
               <h2>Store snapshot</h2>
 
-              <span className={activeStore.isOpen ? 'tag on' : 'tag off'}>
-                {activeStore.isOpen ? 'Open' : 'Closed'}
-              </span>
+              <div className="btn-row">
+                <button
+                  className="btn-soft"
+                  type="button"
+                  onClick={() => openEditStore(activeStore)}
+                >
+                  <Pencil size={14} /> Edit store
+                </button>
+                <span className={activeStore.isOpen ? 'tag on' : 'tag off'}>
+                  {activeStore.isOpen ? 'Open' : 'Closed'}
+                </span>
+              </div>
             </div>
 
             <p className="sub">
@@ -770,21 +1262,25 @@ export function PharmaciesPage() {
             </div>
 
             <div className="profile-stat">
-              <span>Delivery city limit</span>
+              <span>Delivery coverage</span>
               <b>
-                {activeStore.city || 'Not set'} · max {activeStore.maxDeliveryDistanceKm ?? 30} km
+                {activeStore.city || 'City not set'} ·{' '}
+                {(activeStore.deliveryCities ?? []).length
+                  ? (activeStore.deliveryCities ?? []).join(', ')
+                  : 'no multi-city list'}{' '}
+                · local max {activeStore.maxDeliveryDistanceKm ?? 30} km
               </b>
             </div>
 
             <div className="split-2 mt">
               <label className="field">
-                Allowed delivery city
+                Store city (Pakistan)
                 <input
                   value={areaForm.city}
                   onChange={(event) =>
                     setAreaForm({ ...areaForm, city: event.target.value })
                   }
-                  placeholder="New York"
+                  placeholder="Karachi"
                 />
               </label>
 
@@ -795,13 +1291,53 @@ export function PharmaciesPage() {
                   onChange={(event) =>
                     setAreaForm({ ...areaForm, country: event.target.value })
                   }
-                  placeholder="United States"
+                  placeholder="Pakistan"
+                />
+              </label>
+            </div>
+
+            <div className="split-2">
+              <label className="field">
+                Map latitude (Pakistan only)
+                <input
+                  inputMode="decimal"
+                  value={areaForm.mapLat}
+                  onChange={(event) =>
+                    setAreaForm({ ...areaForm, mapLat: event.target.value })
+                  }
+                  placeholder="24.8607"
+                />
+              </label>
+              <label className="field">
+                Map longitude (Pakistan only)
+                <input
+                  inputMode="decimal"
+                  value={areaForm.mapLng}
+                  onChange={(event) =>
+                    setAreaForm({ ...areaForm, mapLng: event.target.value })
+                  }
+                  placeholder="67.0011"
                 />
               </label>
             </div>
 
             <label className="field">
-              Max delivery distance (km) — orders beyond this or outside city are blocked
+              Delivery cities / areas (comma-separated). Only listed places are
+              deliverable for multi-city coverage. Example: Karachi, Lahore,
+              Islamabad. Use &quot;nationwide pakistan&quot; only when the business
+              confirms full coverage.
+              <input
+                value={areaForm.deliveryCities}
+                onChange={(event) =>
+                  setAreaForm({ ...areaForm, deliveryCities: event.target.value })
+                }
+                placeholder="Karachi, Lahore"
+              />
+            </label>
+
+            <label className="field">
+              Local max delivery distance (km) — used when the customer is not
+              matched by the city list above
               <input
                 inputMode="decimal"
                 value={areaForm.maxDeliveryDistanceKm}
@@ -815,26 +1351,187 @@ export function PharmaciesPage() {
               />
             </label>
 
+            {optionForms.length ? (
+              <div className="mt" style={{ display: 'grid', gap: 12 }}>
+                <p className="muted">
+                  Delivery options — set fee, ETA, availability, and zone text
+                  (comma-separated cities/areas). Leave zone empty to rely on
+                  store delivery cities / local radius above. Do not mark
+                  nationwide unless the business confirms it.
+                </p>
+                {optionForms.map((option, index) => (
+                  <div key={option.id} className="split-2" style={{ alignItems: 'end' }}>
+                    <label className="field">
+                      {option.type} label
+                      <input
+                        value={option.label}
+                        onChange={(event) => {
+                          const next = [...optionForms]
+                          next[index] = { ...option, label: event.target.value }
+                          setOptionForms(next)
+                        }}
+                      />
+                    </label>
+                    <label className="field">
+                      Fee
+                      <input
+                        inputMode="decimal"
+                        value={option.fee}
+                        onChange={(event) => {
+                          const next = [...optionForms]
+                          next[index] = { ...option, fee: event.target.value }
+                          setOptionForms(next)
+                        }}
+                      />
+                    </label>
+                    <label className="field">
+                      ETA (minutes)
+                      <input
+                        inputMode="numeric"
+                        value={option.etaMinutes}
+                        onChange={(event) => {
+                          const next = [...optionForms]
+                          next[index] = {
+                            ...option,
+                            etaMinutes: event.target.value,
+                          }
+                          setOptionForms(next)
+                        }}
+                      />
+                    </label>
+                    <label className="field">
+                      Zone cities/areas
+                      <input
+                        value={option.deliveryArea}
+                        onChange={(event) => {
+                          const next = [...optionForms]
+                          next[index] = {
+                            ...option,
+                            deliveryArea: event.target.value,
+                          }
+                          setOptionForms(next)
+                        }}
+                        placeholder="Karachi, Lahore"
+                      />
+                    </label>
+                    <label className="check">
+                      <input
+                        type="checkbox"
+                        checked={option.available}
+                        onChange={(event) => {
+                          const next = [...optionForms]
+                          next[index] = {
+                            ...option,
+                            available: event.target.checked,
+                          }
+                          setOptionForms(next)
+                        }}
+                      />
+                      Available
+                    </label>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="sub">
+                No delivery options yet. Publish/create flow adds Standard, Express, and Pickup.
+                You can still save Pakistan city coverage above; option fees appear after options exist.
+              </p>
+            )}
+
             <div className="modal-actions">
               <button
                 className="btn-dark"
                 type="button"
                 onClick={() => {
                   const maxKm = Number(areaForm.maxDeliveryDistanceKm)
+                  const lat = areaForm.mapLat.trim()
+                    ? Number(areaForm.mapLat)
+                    : null
+                  const lng = areaForm.mapLng.trim()
+                    ? Number(areaForm.mapLng)
+                    : null
                   if (!areaForm.city.trim()) {
-                    notify('Enter the store delivery city')
+                    notify('Enter the store city in Pakistan')
+                    return
+                  }
+                  if (!areaForm.country.trim()) {
+                    notify('Enter country (Pakistan)')
+                    return
+                  }
+                  if (
+                    areaForm.country.trim().toLowerCase() !== 'pakistan' &&
+                    areaForm.country.trim().toLowerCase() !== 'pk'
+                  ) {
+                    notify('Country must be Pakistan')
                     return
                   }
                   if (!Number.isFinite(maxKm) || maxKm <= 0) {
                     notify('Max delivery distance must be greater than 0')
                     return
                   }
+                  if (
+                    (lat != null || lng != null) &&
+                    (!Number.isFinite(lat) ||
+                      !Number.isFinite(lng) ||
+                      lat! < 23.6 ||
+                      lat! > 37.2 ||
+                      lng! < 60.85 ||
+                      lng! > 77.15)
+                  ) {
+                    notify(
+                      'Map pin must be inside Pakistan (lat 23.6–37.2, lng 60.85–77.15)',
+                    )
+                    return
+                  }
+                  const deliveryOptions: {
+                    id: string
+                    label: string
+                    available: boolean
+                    fee: number
+                    etaMinutes: number
+                    deliveryArea: string
+                  }[] = []
+                  for (const option of optionForms) {
+                    const fee = Number(option.fee)
+                    const etaMinutes = Number(option.etaMinutes)
+                    if (!Number.isFinite(fee) || fee < 0) {
+                      notify(`Invalid fee for ${option.type}`)
+                      return
+                    }
+                    if (!Number.isFinite(etaMinutes) || etaMinutes < 1) {
+                      notify(`Invalid ETA for ${option.type}`)
+                      return
+                    }
+                    deliveryOptions.push({
+                      id: option.id,
+                      label: option.label.trim() || option.type,
+                      available: option.available,
+                      fee,
+                      etaMinutes: Math.round(etaMinutes),
+                      deliveryArea: option.deliveryArea.trim(),
+                    })
+                  }
+                  const deliveryCities = areaForm.deliveryCities
+                    .split(/[,;/|]+/)
+                    .map((part) => part.trim())
+                    .filter(Boolean)
                   void updatePharmacy(activeStore.id, {
                     city: areaForm.city.trim(),
                     country: areaForm.country.trim(),
                     maxDeliveryDistanceKm: maxKm,
+                    deliveryCities,
+                    mapLat: lat,
+                    mapLng: lng,
+                    deliveryOptions,
                   } as never)
-                    .then(() => notify('Delivery city & radius saved'))
+                    .then(() =>
+                      notify(
+                        lat == null || lng == null
+                          ? 'Saved in Admin. Customer app will hide this store until a verified Pakistan map pin is set.'
+                          : 'Pakistan location & delivery coverage saved',
+                      ),
+                    )
                     .catch((error: unknown) =>
                       notify(
                         error instanceof Error
@@ -844,7 +1541,7 @@ export function PharmaciesPage() {
                     )
                 }}
               >
-                Save delivery area
+                Save location &amp; delivery coverage
               </button>
             </div>
 
@@ -966,10 +1663,20 @@ export function PharmaciesPage() {
                       return
                     }
 
+                    const todayKey = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][
+                      new Date().getDay()
+                    ]
+                    const openUntilSource =
+                      nextWeekly[todayKey]?.close ||
+                      scheduleDays.map((day) => nextWeekly[day.key]?.close).find(Boolean) ||
+                      ''
                     void updatePharmacy(activeStore.id, {
                       weeklyHours: nextWeekly,
                       closedDays,
                       holidayHours: nextHolidayHours,
+                      ...(openUntilSource
+                        ? { openUntil: formatCloseAsOpenUntil(openUntilSource) }
+                        : {}),
                     })
                   }}
                 >
@@ -988,23 +1695,50 @@ export function PharmaciesPage() {
               </span>
 
               <div>
-                <strong>Accepting app orders</strong>
+                <strong>Store open flag</strong>
 
                 <p>
                   {activeStore.isOpen
-                    ? 'Products show in the app for this store.'
-                    : 'Closed — hidden from mobile checkout.'}
+                    ? 'Marked open for the store desk and eligibility checks.'
+                    : 'Marked closed — not shoppable until reopened.'}
                 </p>
               </div>
 
               <Toggle
                 on={activeStore.isOpen}
-                label={`Accepting orders at ${activeStore.name}`}
+                label={`Open flag at ${activeStore.name}`}
                 onClick={() =>
                   void setPharmacyOpen(
                     deskStoreId,
                     !activeStore.isOpen,
                   )
+                }
+              />
+            </div>
+
+            <div className="control-row mt">
+              <span className="control-ico">
+                <Phone size={16} />
+              </span>
+
+              <div>
+                <strong>Accepting app orders</strong>
+
+                <p>
+                  {activeStore.acceptingOrders
+                    ? 'Customers can place orders when the store is also eligible by hours/status.'
+                    : 'Order intake paused even if the store is marked open.'}
+                </p>
+              </div>
+
+              <Toggle
+                on={Boolean(activeStore.acceptingOrders)}
+                label={`Accepting orders at ${activeStore.name}`}
+                onClick={() =>
+                  void updatePharmacy(deskStoreId, {
+                    acceptingOrders: !activeStore.acceptingOrders,
+                    ...(activeStore.acceptingOrders ? {} : { isOpen: true }),
+                  })
                 }
               />
             </div>
@@ -1473,6 +2207,7 @@ export function PharmaciesPage() {
             </div>
           </article>
         </section>
+        {editStoreModal}
       </>
     )
   }
@@ -1621,8 +2356,10 @@ export function PharmaciesPage() {
                       {storeStatus === 'archived'
                         ? 'Orders disabled'
                         : item.isOpen
-                          ? 'Accepting orders'
-                          : 'Not accepting orders'}
+                          ? item.acceptingOrders === false
+                            ? 'Open · orders paused'
+                            : 'Open · accepting orders'
+                          : 'Closed'}
                     </p>
 
                     {storeStatus === 'archived' ? (
@@ -1653,6 +2390,14 @@ export function PharmaciesPage() {
                         }
                       >
                         Open
+                      </button>
+
+                      <button
+                        className="btn-soft"
+                        type="button"
+                        onClick={() => openEditStore(item)}
+                      >
+                        <Pencil size={14} /> Edit
                       </button>
 
                       {isMainAdmin ? (
@@ -1880,8 +2625,86 @@ export function PharmaciesPage() {
                 address: event.target.value,
               })
             }
+            placeholder="Verified Pakistan street address"
           />
         </label>
+
+        <div className="split-2">
+          <label className="field">
+            City (Pakistan)
+            <input
+              value={createForm.city}
+              onChange={(event) =>
+                setCreateForm({
+                  ...createForm,
+                  city: event.target.value,
+                })
+              }
+              placeholder="Karachi"
+            />
+          </label>
+          <label className="field">
+            Country
+            <input
+              value={createForm.country}
+              onChange={(event) =>
+                setCreateForm({
+                  ...createForm,
+                  country: event.target.value,
+                })
+              }
+              placeholder="Pakistan"
+            />
+          </label>
+        </div>
+
+        <label className="field">
+          Delivery cities (comma-separated, optional)
+          <input
+            value={createForm.deliveryCities}
+            onChange={(event) =>
+              setCreateForm({
+                ...createForm,
+                deliveryCities: event.target.value,
+              })
+            }
+            placeholder="Karachi, Lahore"
+          />
+        </label>
+
+        <div className="split-2">
+          <label className="field">
+            Map latitude (Pakistan only, optional)
+            <input
+              value={createForm.mapLat}
+              onChange={(event) =>
+                setCreateForm({
+                  ...createForm,
+                  mapLat: event.target.value,
+                })
+              }
+              placeholder="Leave empty until verified"
+              inputMode="decimal"
+            />
+          </label>
+          <label className="field">
+            Map longitude (Pakistan only, optional)
+            <input
+              value={createForm.mapLng}
+              onChange={(event) =>
+                setCreateForm({
+                  ...createForm,
+                  mapLng: event.target.value,
+                })
+              }
+              placeholder="Leave empty until verified"
+              inputMode="decimal"
+            />
+          </label>
+        </div>
+        <p className="sub">
+          Without a verified Pakistan map pin, the store saves in Admin but stays hidden from the Customer app.
+        </p>
 
         <label className="field">
           Open until
@@ -1981,6 +2804,39 @@ export function PharmaciesPage() {
                 return
               }
 
+              const country = createForm.country.trim() || 'Pakistan'
+              if (
+                country.toLowerCase() !== 'pakistan' &&
+                country.toLowerCase() !== 'pk'
+              ) {
+                notify('Country must be Pakistan')
+                return
+              }
+
+              const deliveryCities = createForm.deliveryCities
+                .split(/[,;/|]+/)
+                .map((part) => part.trim())
+                .filter(Boolean)
+
+              const latRaw = createForm.mapLat.trim()
+              const lngRaw = createForm.mapLng.trim()
+              if ((latRaw && !lngRaw) || (!latRaw && lngRaw)) {
+                notify('Enter both map latitude and longitude, or leave both empty')
+                return
+              }
+              let mapLat: number | undefined
+              let mapLng: number | undefined
+              if (latRaw || lngRaw) {
+                mapLat = Number(latRaw)
+                mapLng = Number(lngRaw)
+                if (!isPakistanMapPair(mapLat, mapLng)) {
+                  notify(
+                    'Map pin must be inside Pakistan (lat 23.6–37.2, lng 60.85–77.15), or left empty',
+                  )
+                  return
+                }
+              }
+
               const button = event.currentTarget
               button.disabled = true
 
@@ -1988,10 +2844,15 @@ export function PharmaciesPage() {
                 code: normalizeCode(createForm.code),
                 name: createForm.name.trim(),
                 address: createForm.address.trim(),
+                city: createForm.city.trim() || undefined,
+                country,
+                deliveryCities: deliveryCities.length ? deliveryCities : undefined,
                 openUntil:
                   createForm.openUntil.trim() || '9:00 PM',
                 phone: createForm.phone.trim(),
                 pharmacist: createForm.pharmacist.trim(),
+                mapLat,
+                mapLng,
                 standardDelivery:
                   Number(createForm.standardDelivery) || 0,
                 expressDelivery:
@@ -2000,6 +2861,11 @@ export function PharmaciesPage() {
               })
                 .then((id) => {
                   if (!id) return
+                  if (mapLat == null || mapLng == null) {
+                    notify(
+                      'Store created. Customer app will hide it until a verified Pakistan map pin is set.',
+                    )
+                  }
 
                   setCreateOpen(false)
                   setCreateForm(emptyCreate())
@@ -2014,6 +2880,8 @@ export function PharmaciesPage() {
           </button>
         </div>
       </Modal>
+
+      {editStoreModal}
     </>
   )
 }

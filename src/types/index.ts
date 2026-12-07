@@ -361,8 +361,21 @@ export interface PharmacyLocation {
   address: string
   city?: string
   country?: string
+  /** Admin-configured Pakistan cities/areas this store delivers to. */
+  deliveryCities?: string[]
   maxDeliveryDistanceKm?: number | null
   openUntil: string
+  mapLat?: number | null
+  mapLng?: number | null
+  deliveryOptions?: {
+    id: string
+    type: string
+    label: string
+    available: boolean
+    fee: number
+    etaMinutes: number
+    deliveryArea: string
+  }[]
   weeklyHours?: Record<string, { open: string; close: string } | null>
   closedDays?: string[]
   holidayHours?: unknown[]
