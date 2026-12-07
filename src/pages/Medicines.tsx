@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type SyntheticEvent } from 'react'
 import { Eye, Pause, Plus, RotateCw, Shield, ShoppingBag, Bell, Pencil, Trash2, PackagePlus, ImagePlus } from 'lucide-react'
 import { Modal } from '../components/Modal'
 import { ProductImport } from '../components/ProductImport'
@@ -210,6 +210,23 @@ function productImageSrc(imageUrl?: string) {
   if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) return trimmed
   const path = trimmed.startsWith('/') ? trimmed : `/${trimmed}`
   return `${API_BASE}${path}`
+}
+
+/** Soft placeholder when a product photo file is missing. */
+const PRODUCT_IMG_FALLBACK =
+  'data:image/svg+xml,' +
+  encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80" viewBox="0 0 80 80">
+      <rect width="80" height="80" rx="12" fill="#E8F7F3"/>
+      <text x="40" y="46" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="18" font-weight="700" fill="#0F766E">Rx</text>
+    </svg>`,
+  )
+
+function onProductImgError(event: SyntheticEvent<HTMLImageElement>) {
+  const img = event.currentTarget
+  if (img.dataset.fallbackApplied === '1') return
+  img.dataset.fallbackApplied = '1'
+  img.src = PRODUCT_IMG_FALLBACK
 }
 
 const emptyForm = () => ({
@@ -873,9 +890,14 @@ export function MedicinesPage() {
                   >
                     <td>
                       {item.imageUrl ? (
-                        <img className="product-thumb" src={productImageSrc(item.imageUrl)} alt="" />
+                        <img
+                          className="product-thumb"
+                          src={productImageSrc(item.imageUrl)}
+                          alt=""
+                          onError={onProductImgError}
+                        />
                       ) : (
-                        <span className="product-thumb product-thumb-empty">No pic</span>
+                        <img className="product-thumb" src={PRODUCT_IMG_FALLBACK} alt="" />
                       )}
                     </td>
                     <td><strong>{item.name}</strong><div className="sub">{item.brand} · {item.unitLabel}</div></td>
@@ -931,7 +953,11 @@ export function MedicinesPage() {
           <div className="med-stage">
             <div className="selected-photo">
               {medicine.imageUrl ? (
-                <img src={productImageSrc(medicine.imageUrl)} alt={medicine.name} />
+                <img
+                  src={productImageSrc(medicine.imageUrl)}
+                  alt={medicine.name}
+                  onError={onProductImgError}
+                />
               ) : (
                 <div className="selected-photo-empty">No product picture yet</div>
               )}
@@ -1206,7 +1232,12 @@ export function MedicinesPage() {
 
       <Modal open={imageEditOpen} title="Edit product picture" subtitle="This picture shows in admin and in the mobile app catalog." onClose={() => setImageEditOpen(false)}>
         {medicine?.imageUrl ? (
-          <img className="product-preview" src={productImageSrc(medicine.imageUrl)} alt={medicine.name} />
+          <img
+            className="product-preview"
+            src={productImageSrc(medicine.imageUrl)}
+            alt={medicine.name}
+            onError={onProductImgError}
+          />
         ) : (
           <div className="selected-photo-empty">No picture yet</div>
         )}

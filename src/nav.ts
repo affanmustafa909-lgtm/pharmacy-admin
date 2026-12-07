@@ -7,9 +7,7 @@ export const TOP_NAV: { id: PageId; label: string }[] = [
   { id: 'medicines', label: 'Medicines' },
   { id: 'purchasing', label: 'Purchasing' },
   { id: 'pharmacies', label: 'Stores' },
-  { id: 'parallel', label: 'POS' },
-  { id: 'riders', label: 'Rider Management' },
-  { id: 'customers', label: 'Customers' },
+  { id: 'riders', label: 'Rider' },
   { id: 'reports', label: 'Reports' },
 ]
 
@@ -17,10 +15,9 @@ export const TOP_NAV: { id: PageId; label: string }[] = [
 export const STORE_TOP_NAV: { id: PageId; label: string }[] = [
   { id: 'overview', label: 'Overview' },
   { id: 'orders', label: 'Orders' },
-  { id: 'parallel', label: 'POS' },
   { id: 'medicines', label: 'Products' },
   { id: 'pharmacies', label: 'Delivery' },
-  { id: 'riders', label: 'Rider Management' },
+  { id: 'riders', label: 'Rider' },
   { id: 'settings', label: 'Store' },
 ]
 

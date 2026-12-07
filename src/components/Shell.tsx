@@ -81,8 +81,7 @@ const RAIL: { id: PageId; label: string; icon: typeof LayoutGrid }[] = [
   { id: 'prescriptions', label: 'Photo Requests', icon: FileText },
   { id: 'customers', label: 'Customers', icon: Users },
   { id: 'pharmacies', label: 'Stores', icon: MapPin },
-  { id: 'riders', label: 'Rider Management', icon: Bike },
-  { id: 'parallel', label: 'POS', icon: Split },
+  { id: 'riders', label: 'Rider', icon: Bike },
   { id: 'reminders', label: 'Reminders', icon: HeartPulse },
   { id: 'mobile', label: 'Mobile App', icon: Smartphone },
   { id: 'reports', label: 'Reports', icon: BarChart3 },
@@ -94,12 +93,11 @@ const RAIL: { id: PageId; label: string; icon: typeof LayoutGrid }[] = [
 const STORE_RAIL: { id: PageId; label: string; icon: typeof LayoutGrid }[] = [
   { id: 'overview', label: 'Overview', icon: LayoutGrid },
   { id: 'orders', label: 'Orders', icon: ShoppingBag },
-  { id: 'parallel', label: 'POS', icon: Split },
   { id: 'medicines', label: 'Products', icon: Pill },
   { id: 'purchasing', label: 'Purchasing', icon: Boxes },
   { id: 'prescriptions', label: 'Photo Requests', icon: FileText },
   { id: 'pharmacies', label: 'Delivery', icon: Truck },
-  { id: 'riders', label: 'Rider Management', icon: Bike },
+  { id: 'riders', label: 'Rider', icon: Bike },
   { id: 'team', label: 'Team & Access', icon: UserCog },
   { id: 'settings', label: 'Store', icon: Settings },
 ]
