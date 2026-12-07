@@ -26,12 +26,12 @@ const FALLBACK_CONFIG: MobileConfig = {
     { id: 'credit', type: 'credit_card', label: 'Credit Card', detail: 'TEST MODE' },
   ],
   aiMessages: [
-    { id: 'm1', role: 'assistant', text: 'Hi Ã¢â‚¬â€ IÃ¢â‚¬â„¢m Hera AI. Ask me about medicines, side effects, or what to take for common symptoms.' },
+    { id: 'm1', role: 'assistant', text: "Hi — I'm Hera AI. Ask me about medicines, side effects, or what to take for common symptoms." },
     { id: 'm2', role: 'user', text: 'I have a mild headache and fever. What should I take?' },
     { id: 'm3', role: 'assistant', text: 'For mild headache and fever, Yakapsule 500mg is commonly recommended.' },
   ],
   tracking: {
-    riderName: 'Alex',
+    riderName: 'Your rider',
     expressEtaMinutes: 25,
     standardEtaMinutes: 45,
     defaultDistanceKm: 2.4,
@@ -143,7 +143,7 @@ export function MobileAppPage() {
           <p className="sub">Manage what customers see in the Hera app: home, checkout helpers, promos, AI copy, and reminders.</p>
         </div>
         <button className="btn-dark" type="button" disabled={saving} onClick={() => void saveConfig()}>
-          {saving ? 'SavingÃ¢â‚¬Â¦' : 'Save app content'}
+          {saving ? 'Saving…' : 'Save app content'}
         </button>
       </div>
 
@@ -278,7 +278,7 @@ export function MobileAppPage() {
             {promos.map((promo) => (
               <div className={promo.active ? 'offer is-on' : 'offer'} key={promo.id}>
                 <h3>{promo.code}</h3>
-                <p>{promo.label} Ã‚Â· ${promo.discount.toFixed(2)} off</p>
+                <p>{promo.label} · ${promo.discount.toFixed(2)} off</p>
                 <div className="spacer">
                   <Toggle on={promo.active} label={promo.code} onClick={() => void togglePromo(promo)} />
                   <button className="btn-soft" type="button" onClick={() => void removePromo(promo.id)}>
@@ -317,7 +317,7 @@ export function MobileAppPage() {
               <div>
                 <b>{reminder.medicine}</b>
                 <div className="mini">
-                  {reminder.customerName} Â· {reminder.time} Â· {reminder.frequency} Â· {reminder.enabled ? 'Enabled' : 'Disabled'}
+                  {reminder.customerName} · {reminder.time} · {reminder.frequency} · {reminder.enabled ? 'Enabled' : 'Disabled'}
                 </div>
               </div>
               <div className="spacer">
@@ -342,7 +342,7 @@ export function MobileAppPage() {
             <option value="">Select registered customer</option>
             {(snapshot?.customers ?? []).map((customer) => (
               <option key={customer.id} value={customer.id}>
-                {customer.name} â€” {customer.email}
+                {customer.name} — {customer.email}
               </option>
             ))}
           </select>

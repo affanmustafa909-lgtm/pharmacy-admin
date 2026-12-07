@@ -9,7 +9,13 @@ export function isDeliveryOrder(order: Pick<AdminOrder, 'deliveryType'>): boolea
   return (order.deliveryType || 'standard') !== 'pickup'
 }
 
-const ASSIGNABLE_STATUSES = new Set(['placed', 'preparing', 'out_for_delivery'])
+const ASSIGNABLE_STATUSES = new Set([
+  'placed',
+  'preparing',
+  'ready_for_pickup',
+  'collected',
+  'out_for_delivery',
+])
 
 export function needsRiderAssignment(order: AdminOrder): boolean {
   return isDeliveryOrder(order) && order.status === 'placed' && !order.riderId
@@ -40,7 +46,7 @@ export function boardColumnForOrder(order: AdminOrder): DeliveryBoardColumn | nu
   if (order.status === 'out_for_delivery') {
     return order.riderId ? 'in_transit' : 'reassign'
   }
-  if (order.status === 'preparing') {
+  if (order.status === 'preparing' || order.status === 'ready_for_pickup' || order.status === 'collected') {
     return order.riderId ? 'accepted' : 'reassign'
   }
   if (order.status === 'placed' && order.riderId) return 'assigned'

@@ -51,18 +51,14 @@ function locationFreshnessLabel(recordedAt?: string | null, lat?: number | null,
   if (age > 2 * 60 * 1000) return { label: `Stale (${Math.round(age / 1000)}s)`, tone: 'warn' as const }
   return { label: 'Fresh', tone: 'on' as const }
 }
-import { API_BASE } from '../services/http'
+import { fetchPrivateObjectUrl } from '../services/http'
 import type { AdminOrder } from '../types'
 
 type HubTab = 'overview' | 'riders' | 'assignments' | 'board' | 'cod' | 'exceptions'
-type RiderFilter = 'all' | 'pending' | 'approved' | 'rejected' | 'active' | 'inactive'
+type RiderFilter = 'all' | 'pending' | 'approved' | 'rejected' | 'active' | 'inactive' | 'available'
 
 const PAGE_SIZE = 12
 
-function docUrl(path?: string) {
-  if (!path) return ''
-  return path.startsWith('http') ? path : `${API_BASE}${path}`
-}
 
 function approvalLabel(status: RiderApprovalStatus) {
   if (status === 'pending') return 'Pending'
@@ -80,9 +76,18 @@ export function RidersPage() {
     reload,
   } = useDashboard()
   const pharmacies = snapshot?.pharmacies ?? []
+  const canReconcileCod =
+    snapshot?.admin.roleKey === 'ADMIN' ||
+    snapshot?.admin.deskRole === 'OWNER' ||
+    snapshot?.admin.deskRole === 'STORE_MANAGER'
   const orders = useMemo(
-    () => (snapshot?.orders ?? []).filter((order) => isDeliveryOrder(order)),
-    [snapshot?.orders],
+    () =>
+      (snapshot?.orders ?? []).filter(
+        (order) =>
+          isDeliveryOrder(order) &&
+          (!activeStoreId || order.pharmacyId === activeStoreId),
+      ),
+    [snapshot?.orders, activeStoreId],
   )
 
   const [hub, setHub] = useState<HubTab>('overview')
@@ -105,6 +110,7 @@ export function RidersPage() {
   const [confirmAction, setConfirmAction] = useState<null | 'approve' | 'reject' | 'toggle'>(null)
 
   const [previewUrl, setPreviewUrl] = useState('')
+  const [previewMime, setPreviewMime] = useState('')
   const [previewTitle, setPreviewTitle] = useState('')
 
   const [createOpen, setCreateOpen] = useState(false)
@@ -173,6 +179,15 @@ export function RidersPage() {
       rows = rows.filter((item) => item.approvalStatus === riderFilter)
     }
     if (riderFilter === 'active') rows = rows.filter((item) => item.approvalStatus === 'approved' && item.active)
+    if (riderFilter === 'available') {
+      rows = rows.filter(
+        (item) =>
+          item.approvalStatus === 'approved' &&
+          item.active &&
+          !item.isDelivering &&
+          !item.currentOrderNumber,
+      )
+    }
     if (riderFilter === 'inactive') {
       rows = rows.filter((item) => item.approvalStatus === 'approved' && !item.active)
     }
@@ -416,7 +431,8 @@ export function RidersPage() {
 
   async function openAssign(order: AdminOrder) {
     setAssignOrderId(order.id)
-    setAssignRiderId(order.riderId || '')
+    // Start empty on reassign so Confirm cannot resubmit the same rider (API 400).
+    setAssignRiderId('')
     setAssignOpen(true)
     setStoreRiders([])
     try {
@@ -430,6 +446,10 @@ export function RidersPage() {
   async function confirmAssign() {
     if (!assignOrderId || !assignRiderId) {
       notify('Select a rider')
+      return
+    }
+    if (assignTarget?.riderId && assignRiderId === assignTarget.riderId) {
+      notify('Choose a different rider to reassign')
       return
     }
     setAssignBusy(true)
@@ -446,14 +466,26 @@ export function RidersPage() {
     }
   }
 
-  function openPreview(title: string, url?: string) {
-    const href = docUrl(url)
-    if (!href) {
+  async function openPreview(title: string, url?: string) {
+    if (!url) {
       notify('Document not uploaded')
       return
     }
-    setPreviewTitle(title)
-    setPreviewUrl(href)
+    try {
+      if (previewUrl.startsWith('blob:')) URL.revokeObjectURL(previewUrl)
+      if (url.startsWith('http')) {
+        setPreviewTitle(title)
+        setPreviewMime('')
+        setPreviewUrl(url)
+        return
+      }
+      const { url: objectUrl, type } = await fetchPrivateObjectUrl(url)
+      setPreviewTitle(title)
+      setPreviewMime(type)
+      setPreviewUrl(objectUrl)
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not open document')
+    }
   }
 
   const assignTarget = assignmentOrders.find((order) => order.id === assignOrderId) ?? null
@@ -484,7 +516,7 @@ export function RidersPage() {
         </div>
       </div>
 
-      <div className="btn-row" style={{ marginBottom: 18, flexWrap: 'wrap', gap: 8 }}>
+      <div className="hub-tabs" role="tablist" aria-label="Rider management sections">
         {(
           [
             ['overview', 'Overview', LayoutIcon],
@@ -498,7 +530,9 @@ export function RidersPage() {
           <button
             key={id}
             type="button"
-            className={hub === id ? 'btn-dark' : 'btn-soft'}
+            role="tab"
+            aria-selected={hub === id}
+            className={hub === id ? 'hub-tab is-on' : 'hub-tab'}
             onClick={() => setHub(id)}
           >
             <Icon size={15} /> {label}
@@ -545,7 +579,7 @@ export function RidersPage() {
             ))}
           </div>
 
-          <div className="toolbar" style={{ marginBottom: 16 }}>
+          <div className="toolbar">
             <Search size={16} />
             <input
               value={query}
@@ -606,11 +640,11 @@ export function RidersPage() {
                       <td>
                         {rider.approvalStatus !== 'approved'
                           ? '—'
-                          : rider.active
-                            ? rider.isDelivering
-                              ? 'Delivering'
-                              : 'Available'
-                            : 'Inactive'}
+                          : !rider.active
+                            ? 'Inactive'
+                            : rider.isDelivering || rider.currentOrderNumber
+                              ? 'Assigned'
+                              : 'Available'}
                       </td>
                       <td>{rider.currentOrderNumber || '—'}</td>
                       <td>{rider.createdAt ? formatWhen(rider.createdAt) : '—'}</td>
@@ -666,10 +700,36 @@ export function RidersPage() {
           loading={exceptionsLoading}
           error={exceptionsError}
           onRetry={() => void loadExceptions()}
-          onAssign={(orderNumber) => {
+          onAssign={(row) => {
+            const orderNumber = row.orderNumber
             const order = orders.find((item) => item.id === orderNumber)
-            if (order) void openAssign(order)
-            else notify(`Open Assignments and reassign ${orderNumber}`)
+            if (order) {
+              void openAssign(order)
+              return
+            }
+            const fromSnapshot = (snapshot?.orders ?? []).find((item) => item.id === orderNumber)
+            if (fromSnapshot && isDeliveryOrder(fromSnapshot)) {
+              void openAssign(fromSnapshot)
+              return
+            }
+            // Exception rows carry enough identity to open reassignment even when the board
+            // snapshot is stale or filtered away from this order.
+            void openAssign({
+              id: orderNumber,
+              customerId: '',
+              customerName: row.customerName || 'Customer',
+              customerPhone: row.customerPhone || '',
+              pharmacyId: row.storeId,
+              pharmacyName: '',
+              riderId: row.riderId || row.reportedRiderId || null,
+              riderName: row.riderName || null,
+              itemSummary: row.detail || 'Delivery exception',
+              total: 0,
+              status: (row.orderStatus as AdminOrder['status']) || 'out_for_delivery',
+              channel: 'app',
+              addressLine: row.addressLine || '',
+              createdAt: row.createdAt,
+            })
           }}
           onAcknowledge={async (row) => {
             const note = window.prompt(
@@ -696,8 +756,13 @@ export function RidersPage() {
           submissions={codSubmissions}
           submissionsLoading={codSubmissionsLoading}
           submissionsError={codSubmissionsError}
+          canDecide={canReconcileCod}
           onRetrySubmissions={() => void loadCodSubmissionsList()}
           onReconcile={async (row) => {
+            if (!canReconcileCod) {
+              notify('Your role cannot reconcile COD cash')
+              return
+            }
             const raw = window.prompt(
               `Verified cash amount for ${row.reference} (submitted ${money(row.amount)})`,
               String(row.amount),
@@ -716,6 +781,33 @@ export function RidersPage() {
               await loadCodSubmissionsList()
             } catch (err) {
               notify(err instanceof Error ? err.message : 'Could not reconcile submission')
+            }
+          }}
+          onReject={async (row) => {
+            if (!canReconcileCod) {
+              notify('Your role cannot reject COD cash')
+              return
+            }
+            const reason = window.prompt(
+              `Rejection reason for ${row.reference} (required)`,
+              '',
+            )
+            if (reason == null) return
+            const trimmed = reason.trim()
+            if (trimmed.length < 3) {
+              notify('Enter a meaningful rejection reason')
+              return
+            }
+            try {
+              await reconcileCodSubmission(row.id, {
+                verifiedAmount: 0,
+                note: trimmed,
+                action: 'reject',
+              })
+              notify(`Rejected ${row.reference}`)
+              await loadCodSubmissionsList()
+            } catch (err) {
+              notify(err instanceof Error ? err.message : 'Could not reject submission')
             }
           }}
         />
@@ -749,9 +841,17 @@ export function RidersPage() {
         ) : null}
       </Modal>
 
-      <Modal open={Boolean(previewUrl)} title={previewTitle || 'Document'} onClose={() => setPreviewUrl('')}>
+      <Modal
+        open={Boolean(previewUrl)}
+        title={previewTitle || 'Document'}
+        onClose={() => {
+          if (previewUrl.startsWith('blob:')) URL.revokeObjectURL(previewUrl)
+          setPreviewUrl('')
+          setPreviewMime('')
+        }}
+      >
         {previewUrl ? (
-          previewUrl.toLowerCase().endsWith('.pdf') ? (
+          previewMime === 'application/pdf' || previewUrl.toLowerCase().endsWith('.pdf') ? (
             <iframe title={previewTitle} src={previewUrl} style={{ width: '100%', height: 480, border: 0 }} />
           ) : (
             <img src={previewUrl} alt={previewTitle} style={{ width: '100%', borderRadius: 12 }} />
@@ -882,7 +982,10 @@ export function RidersPage() {
                 className="btn"
                 type="button"
                 disabled={
-                  assignBusy || !assignRiderId || !canAssignOrReassignRider(assignTarget)
+                  assignBusy ||
+                  !assignRiderId ||
+                  !canAssignOrReassignRider(assignTarget) ||
+                  assignRiderId === (assignTarget.riderId || '')
                 }
                 onClick={() => void confirmAssign()}
               >
@@ -983,7 +1086,7 @@ function OverviewSection({
     { label: 'Approved', value: stats.approved, action: () => onOpenRiders('approved') },
     { label: 'Rejected', value: stats.rejected, action: () => onOpenRiders('rejected') },
     { label: 'Currently delivering', value: stats.delivering, action: onOpenBoard },
-    { label: 'Available', value: stats.available, action: () => onOpenRiders('active') },
+    { label: 'Available', value: stats.available, action: () => onOpenRiders('available') },
   ]
 
   return (
@@ -1162,18 +1265,12 @@ function BoardSection({
         ))}
       </div>
 
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
-          gap: 12,
-        }}
-      >
+      <div className="board-grid">
         {columns.map((column) => (
-          <div key={column.id} className="card" style={{ minHeight: 180 }}>
+          <div key={column.id} className="board-column">
             <div className="block-head">
               <div>
-                <h3 style={{ margin: 0 }}>{column.title}</h3>
+                <h3>{column.title}</h3>
                 <p className="sub" style={{ margin: '4px 0 0' }}>
                   {column.hint}
                 </p>
@@ -1185,14 +1282,7 @@ function BoardSection({
             ) : (
               <div style={{ display: 'grid', gap: 8 }}>
                 {boardGroups[column.id].slice(0, 12).map((order) => (
-                  <div
-                    key={order.id}
-                    style={{
-                      border: '1px solid var(--line, #e7e2d9)',
-                      borderRadius: 14,
-                      padding: 10,
-                    }}
-                  >
+                  <div key={order.id} className="board-order-card">
                     <strong>{order.id}</strong>
                     <div className="sub">
                       {order.customerName} · {order.pharmacyName}
@@ -1231,7 +1321,7 @@ function ExceptionsSection({
   loading: boolean
   error: string
   onRetry: () => void
-  onAssign: (orderNumber: string) => void
+  onAssign: (row: DeliveryExceptionRow) => void
   onAcknowledge: (row: DeliveryExceptionRow) => void
 }) {
   return (
@@ -1320,7 +1410,7 @@ function ExceptionsSection({
                         <button
                           className="btn-soft"
                           type="button"
-                          onClick={() => onAssign(row.orderNumber)}
+                          onClick={() => onAssign(row)}
                         >
                           Reassign
                         </button>
@@ -1343,8 +1433,10 @@ function CodSection({
   submissions,
   submissionsLoading,
   submissionsError,
+  canDecide,
   onRetrySubmissions,
   onReconcile,
+  onReject,
 }: {
   orders: AdminOrder[]
   query: string
@@ -1352,8 +1444,10 @@ function CodSection({
   submissions: CodSubmissionRow[]
   submissionsLoading: boolean
   submissionsError: string
+  canDecide: boolean
   onRetrySubmissions: () => void
   onReconcile: (row: CodSubmissionRow) => void
+  onReject: (row: CodSubmissionRow) => void
 }) {
   return (
     <>
@@ -1417,18 +1511,44 @@ function CodSection({
                     {row.reconciliation ? money(row.reconciliation.discrepancy) : money(row.outstanding)}
                   </td>
                   <td>
-                    <span className={row.status === 'reconciled' ? 'tag on' : 'tag'}>{row.status}</span>
+                    <span
+                      className={
+                        row.status === 'reconciled'
+                          ? 'tag on'
+                          : row.status === 'rejected'
+                            ? 'tag'
+                            : 'tag'
+                      }
+                    >
+                      {row.status}
+                    </span>
                     {row.reconciliation ? (
-                      <div className="sub">{row.reconciliation.status}</div>
+                      <div className="sub">
+                        {row.reconciliation.status}
+                        {row.reconciliation.note
+                          ? ` · ${row.reconciliation.note}`
+                          : ''}
+                      </div>
                     ) : null}
                   </td>
                   <td>
-                    {row.status === 'pending' ? (
-                      <button className="btn-soft" type="button" onClick={() => onReconcile(row)}>
-                        Reconcile
-                      </button>
+                    {row.status === 'pending' && canDecide ? (
+                      <div className="btn-row" style={{ flexWrap: 'wrap' }}>
+                        <button className="btn-soft" type="button" onClick={() => onReconcile(row)}>
+                          Reconcile
+                        </button>
+                        <button className="btn-soft" type="button" onClick={() => onReject(row)}>
+                          Reject
+                        </button>
+                      </div>
+                    ) : row.status === 'pending' && !canDecide ? (
+                      <span className="sub">View only — manager/admin required</span>
                     ) : (
-                      <span className="sub">—</span>
+                      <span className="sub">
+                        {row.status === 'rejected' && row.reconciliation?.note
+                          ? row.reconciliation.note
+                          : '—'}
+                      </span>
                     )}
                   </td>
                 </tr>

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { ExternalLink, Plus, Trash2 } from 'lucide-react'
 import { useDashboard } from '../context/DashboardContext'
 import { formatWhen, rxLabel } from '../lib/format'
-import { API_BASE, apiFetch } from '../services/http'
+import { apiFetch, fetchPrivateObjectUrl } from '../services/http'
 import type { CatalogProduct, PrescriptionStatus, VerifiedRxItem } from '../types'
 
 type VerifiedLine = {
@@ -63,11 +63,34 @@ export function PrescriptionsPage() {
 
   const current = visible.find((item) => item.id === selected) ?? visible[0]
   const currentId = current?.id
-  const imageSrc = useMemo(() => {
-    if (!current?.imageUrl) return ''
-    if (current.imageUrl.startsWith('http')) return current.imageUrl
-    return `${API_BASE}${current.imageUrl}`
-  }, [current?.imageUrl])
+  const [imageSrc, setImageSrc] = useState('')
+
+  useEffect(() => {
+    let cancelled = false
+    let objectUrl = ''
+    setImageSrc('')
+    if (!current?.imageUrl) return
+    if (current.imageUrl.startsWith('http') && !current.imageUrl.includes('/admin/prescriptions/')) {
+      setImageSrc(current.imageUrl)
+      return
+    }
+    void fetchPrivateObjectUrl(current.imageUrl)
+      .then(({ url }) => {
+        if (cancelled) {
+          URL.revokeObjectURL(url)
+          return
+        }
+        objectUrl = url
+        setImageSrc(url)
+      })
+      .catch(() => {
+        if (!cancelled) setImageSrc('')
+      })
+    return () => {
+      cancelled = true
+      if (objectUrl) URL.revokeObjectURL(objectUrl)
+    }
+  }, [current?.imageUrl, currentId])
 
   const storeId = activeStoreId || current?.pharmacyId || ''
   const isOpenCase = current?.status === 'pending' || current?.status === 'needs_clearer_photo'
@@ -234,12 +257,14 @@ export function PrescriptionsPage() {
           </p>
         </div>
       </div>
-      <div className="btn-row" style={{ marginBottom: 16 }}>
-        {FILTERS.map((item) => (
-          <button key={item.id} className={filter === item.id ? 'chip is-on' : 'chip'} type="button" onClick={() => setFilter(item.id)}>
-            {item.label} ({item.id === 'all' ? items.length : (counts[item.id] ?? 0)})
-          </button>
-        ))}
+      <div className="page-toolbar">
+        <div className="inline-actions">
+          {FILTERS.map((item) => (
+            <button key={item.id} className={filter === item.id ? 'chip is-on' : 'chip'} type="button" onClick={() => setFilter(item.id)}>
+              {item.label} ({item.id === 'all' ? items.length : (counts[item.id] ?? 0)})
+            </button>
+          ))}
+        </div>
       </div>
       <section className="rx-layout">
         <article className="card">

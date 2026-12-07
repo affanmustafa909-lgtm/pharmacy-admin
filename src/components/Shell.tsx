@@ -14,8 +14,8 @@ import {
   LayoutGrid,
   LogOut,
   MapPin,
+  Menu,
   MessageSquare,
-  Split,
   Moon,
   Pill,
   RefreshCw,
@@ -28,6 +28,7 @@ import {
   Truck,
   UserCog,
   Users,
+  X,
 } from 'lucide-react'
 import { useDashboard } from '../context/DashboardContext'
 import { STORE_TOP_NAV, TOP_NAV } from '../nav'
@@ -70,6 +71,7 @@ const PAGES: Record<PageId, () => ReactNode> = {
   settings: SettingsPage,
 }
 
+/** Parallel page remains routable for deep links but is hidden until rules exist. */
 const RAIL: { id: PageId; label: string; icon: typeof LayoutGrid }[] = [
   { id: 'overview', label: 'Overview', icon: LayoutGrid },
   { id: 'orders', label: 'Orders', icon: ShoppingBag },
@@ -79,8 +81,7 @@ const RAIL: { id: PageId; label: string; icon: typeof LayoutGrid }[] = [
   { id: 'prescriptions', label: 'Photo Requests', icon: FileText },
   { id: 'customers', label: 'Customers', icon: Users },
   { id: 'pharmacies', label: 'Stores', icon: MapPin },
-  { id: 'riders', label: 'Rider Management', icon: Bike },
-  { id: 'parallel', label: 'POS', icon: Split },
+  { id: 'riders', label: 'Rider', icon: Bike },
   { id: 'reminders', label: 'Reminders', icon: HeartPulse },
   { id: 'mobile', label: 'Mobile App', icon: Smartphone },
   { id: 'reports', label: 'Reports', icon: BarChart3 },
@@ -92,12 +93,11 @@ const RAIL: { id: PageId; label: string; icon: typeof LayoutGrid }[] = [
 const STORE_RAIL: { id: PageId; label: string; icon: typeof LayoutGrid }[] = [
   { id: 'overview', label: 'Overview', icon: LayoutGrid },
   { id: 'orders', label: 'Orders', icon: ShoppingBag },
-  { id: 'parallel', label: 'POS', icon: Split },
   { id: 'medicines', label: 'Products', icon: Pill },
   { id: 'purchasing', label: 'Purchasing', icon: Boxes },
   { id: 'prescriptions', label: 'Photo Requests', icon: FileText },
   { id: 'pharmacies', label: 'Delivery', icon: Truck },
-  { id: 'riders', label: 'Rider Management', icon: Bike },
+  { id: 'riders', label: 'Rider', icon: Bike },
   { id: 'team', label: 'Team & Access', icon: UserCog },
   { id: 'settings', label: 'Store', icon: Settings },
 ]
@@ -107,9 +107,10 @@ type Panel = 'notices' | 'activity' | 'user' | 'search' | null
 export function Shell() {
   const dash = useDashboard()
   const [panel, setPanel] = useState<Panel>(null)
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [query, setQuery] = useState('')
-  const [email, setEmail] = useState('ava@hera.care')
-  const [password, setPassword] = useState('HeraAdmin!234')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
   const [signingIn, setSigningIn] = useState(false)
   const {
     snapshot,
@@ -136,6 +137,7 @@ export function Shell() {
 
   useEffect(() => {
     setPanel(null)
+    setMobileNavOpen(false)
   }, [page])
 
   useEffect(() => {
@@ -223,7 +225,7 @@ export function Shell() {
             <button className="signed-submit" type="submit" disabled={signingIn}>
               {signingIn ? 'Signing in…' : 'Continue to admin'}
             </button>
-            <p className="signed-hint">Demo · ava@hera.care · store staff · leo@hera.care</p>
+            <p className="signed-hint">Use your Hera admin or store staff account.</p>
           </form>
         </div>
       </div>
@@ -231,14 +233,28 @@ export function Shell() {
   }
 
   const unread = snapshot?.notices.filter((notice) => !notice.read).length ?? 0
-  const mail = snapshot?.threads.some((thread) => thread.unread > 0) ?? false
+  const mail =
+    snapshot?.threads.some(
+      (thread) =>
+        thread.unread > 0 &&
+        (!activeStoreId || !thread.storeId || thread.storeId === activeStoreId),
+    ) ?? false
   const Page = PAGES[page]
 
   return (
     <div className="canvas">
       <div className="shell">
         <header className="topbar">
-          <button className="brand" type="button" onClick={() => (inStore ? go('overview') : go('overview'))}>
+          <button
+            className="icon-btn mobile-nav-toggle"
+            type="button"
+            aria-label={mobileNavOpen ? 'Close navigation' : 'Open navigation'}
+            aria-expanded={mobileNavOpen}
+            onClick={() => setMobileNavOpen((open) => !open)}
+          >
+            {mobileNavOpen ? <X size={18} /> : <Menu size={18} />}
+          </button>
+          <button className="brand" type="button" onClick={() => go('overview')}>
             <span className="brand-mark">h</span>
             <span className="brand-copy">
               <b>hera</b>
@@ -284,18 +300,57 @@ export function Shell() {
             <button className="icon-btn" type="button" aria-label="Recent activity" onClick={() => setPanel(panel === 'activity' ? null : 'activity')}><Clock size={16} /></button>
           </div>
           <button className="user-chip" type="button" onClick={() => setPanel(panel === 'user' ? null : 'user')}>
-            <span className="avatar">{snapshot?.admin.initials ?? 'AP'}</span>
+            <span className="avatar">{snapshot?.admin.initials ?? 'AD'}</span>
             <span>
-              <b>{snapshot?.admin.name ?? 'Ava Patel'}</b>
+              <b>{snapshot?.admin.name ?? 'Admin'}</b>
               <small>
                 {inStore
                   ? `${activeStore!.name}${activeStore!.code ? ` · ${activeStore!.code}` : ''}`
-                  : (snapshot?.admin.email ?? 'ava@hera.care')}
+                  : (snapshot?.admin.email ?? 'Signed in')}
               </small>
             </span>
             <ChevronDown size={16} />
           </button>
         </header>
+
+        {mobileNavOpen ? (
+          <button
+            className="mobile-nav-backdrop"
+            type="button"
+            aria-label="Close navigation"
+            onClick={() => setMobileNavOpen(false)}
+          />
+        ) : null}
+
+        <div className={`mobile-nav-drawer${mobileNavOpen ? ' is-open' : ''}`} aria-hidden={!mobileNavOpen}>
+          <div className="mobile-nav-head">
+            <strong>Navigate</strong>
+            <button className="icon-btn" type="button" aria-label="Close" onClick={() => setMobileNavOpen(false)}>
+              <X size={16} />
+            </button>
+          </div>
+          <nav className="mobile-nav-list" aria-label="Mobile sections">
+            {rail.map((item) => {
+              const Icon = item.icon
+              const active = page === item.id
+              return (
+                <button
+                  key={item.id}
+                  className={active ? 'mobile-nav-item is-active' : 'mobile-nav-item'}
+                  type="button"
+                  onClick={() => {
+                    go(item.id)
+                    setMobileNavOpen(false)
+                  }}
+                >
+                  <Icon size={18} strokeWidth={1.85} />
+                  <span>{item.label}</span>
+                  {item.id === 'messages' && mail ? <i className="ping" /> : null}
+                </button>
+              )
+            })}
+          </nav>
+        </div>
 
         <div className="workspace">
           <aside className="rail-col">
@@ -402,7 +457,7 @@ export function Shell() {
           {panel === 'user' ? (
             <motion.div className="popover" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} style={{ width: 240 }}>
               <button className="notice" type="button" onClick={() => go('settings')}><b>Settings</b><span>Store preferences</span></button>
-              <button className="notice" type="button" onClick={signOut}><b>Sign out</b><span>End this demo session</span></button>
+              <button className="notice" type="button" onClick={signOut}><b>Sign out</b><span>End this admin session</span></button>
             </motion.div>
           ) : null}
         </AnimatePresence>

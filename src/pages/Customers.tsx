@@ -135,6 +135,7 @@ export function CustomersPage() {
           <h1>Customers</h1>
           <p className="sub">Patients who order from the Hera app and the pharmacy counter.</p>
         </div>
+        <span className="count-pill">{visible.length} shown</span>
       </div>
       <section className="split-2">
         <article className="card">
@@ -142,7 +143,7 @@ export function CustomersPage() {
             <h2>Directory</h2>
             <label className="search">
               <span className="sr-only">Search customers</span>
-              <input placeholder="Search" value={query} onChange={(event) => setQuery(event.target.value)} />
+              <input placeholder="Search name, email, phone, city…" value={query} onChange={(event) => setQuery(event.target.value)} />
             </label>
           </div>
           <div className="table-wrap">
