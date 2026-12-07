@@ -73,13 +73,33 @@ export function SettingsPage() {
             </div>
             <div className="setting-row">
               <div>
-                <strong>Accepting app orders</strong>
-                <p>{activeStore.isOpen ? 'Store is open in the mobile app.' : 'Closed — catalog hidden from checkout.'}</p>
+                <strong>Store open flag</strong>
+                <p>{activeStore.isOpen ? 'Marked open for eligibility checks.' : 'Marked closed — not shoppable until reopened.'}</p>
               </div>
               <Toggle
                 on={activeStore.isOpen}
-                label={`Accepting orders at ${activeStore.name}`}
+                label={`Open flag at ${activeStore.name}`}
                 onClick={() => void setPharmacyOpen(activeStoreId, !activeStore.isOpen)}
+              />
+            </div>
+            <div className="setting-row">
+              <div>
+                <strong>Accepting app orders</strong>
+                <p>
+                  {activeStore.acceptingOrders
+                    ? 'Customers can place orders when hours/status also allow it.'
+                    : 'Order intake paused even if the store is marked open.'}
+                </p>
+              </div>
+              <Toggle
+                on={Boolean(activeStore.acceptingOrders)}
+                label={`Accepting orders at ${activeStore.name}`}
+                onClick={() =>
+                  void updatePharmacy(activeStoreId, {
+                    acceptingOrders: !activeStore.acceptingOrders,
+                    ...(activeStore.acceptingOrders ? {} : { isOpen: true }),
+                  })
+                }
               />
             </div>
           </article>

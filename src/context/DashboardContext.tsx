@@ -57,9 +57,14 @@ interface DashboardContextValue {
     code: string
     name: string
     address: string
+    city?: string
+    country?: string
+    deliveryCities?: string[]
     openUntil: string
     phone?: string
     pharmacist?: string
+    mapLat?: number
+    mapLng?: number
     standardDelivery?: number
     expressDelivery?: number
     status?: StoreStatus
