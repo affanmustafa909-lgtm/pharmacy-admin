@@ -4,6 +4,7 @@ import { CountUp } from '../components/CountUp'
 import { Modal } from '../components/Modal'
 import { Toggle } from '../components/Toggle'
 import { useDashboard } from '../context/DashboardContext'
+import { money } from '../lib/format'
 import type { CareProgram } from '../types'
 
 export function RemindersPage() {
@@ -37,7 +38,7 @@ export function RemindersPage() {
           <div className="hero-track"><span style={{ width: `${progress}%` }} /></div>
           <div>
             <button className="btn-coral" type="button" onClick={() => setOpen(true)}><Gift size={15} /> Redeem points</button>
-            <span style={{ marginLeft: 10, fontWeight: 650 }}>${care.rewardValue} in delivery credits</span>
+            <span style={{ marginLeft: 10, fontWeight: 650 }}>{money(care.rewardValue)} in delivery credits</span>
           </div>
         </div>
         <article className="card">

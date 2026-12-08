@@ -1,4 +1,5 @@
 import type { AdminOrder, OrderStatus, PrescriptionStatus } from '../types'
+import { formatAppMoney, formatCompactMoney } from './currency'
 
 export function isPickupOrder(order: Pick<AdminOrder, 'deliveryType'>) {
   const type = (order.deliveryType ?? '').toLowerCase().trim()
@@ -15,17 +16,11 @@ export function orderFlowStatuses(order: Pick<AdminOrder, 'deliveryType'>): Orde
 }
 
 export function money(amount: number, digits = 2) {
-  return amount.toLocaleString('en-US', {
-    style: 'currency',
-    currency: 'USD',
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  })
+  return formatAppMoney(amount, digits)
 }
 
 export function compactMoney(amount: number) {
-  if (amount >= 1000) return `$${(amount / 1000).toFixed(amount >= 10000 ? 1 : 2)}k`
-  return money(amount, 0)
+  return formatCompactMoney(amount)
 }
 
 export function formatWhen(iso: string) {

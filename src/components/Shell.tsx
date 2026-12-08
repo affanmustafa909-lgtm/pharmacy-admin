@@ -31,6 +31,7 @@ import {
   X,
 } from 'lucide-react'
 import { useDashboard } from '../context/DashboardContext'
+import { money } from '../lib/format'
 import { STORE_TOP_NAV, TOP_NAV } from '../nav'
 import type { PageId } from '../types'
 import { AuditPage } from '../pages/Audit'
@@ -129,6 +130,7 @@ export function Shell() {
     activeStore,
     activeStoreId,
     exitStore,
+    currencyCode,
   } = dash
   const inStore = Boolean(activeStoreId && activeStore)
   const topNav = inStore ? STORE_TOP_NAV : TOP_NAV
@@ -412,7 +414,7 @@ export function Shell() {
             ) : (
               <AnimatePresence mode="wait">
                 <motion.div
-                  key={`${activeStoreId ?? 'all'}-${page}`}
+                  key={`${activeStoreId ?? 'all'}-${page}-${currencyCode}`}
                   initial={{ opacity: 0, y: 12 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -8 }}
@@ -448,7 +450,7 @@ export function Shell() {
                 .slice(0, 5)
                 .map((order) => (
                 <button key={order.id} className="notice" type="button" onClick={() => go('orders')}>
-                  <b>{order.id} · ${order.total.toFixed(2)}</b>
+                  <b>{order.id} · {money(order.total)}</b>
                   <span>{order.customerName} · {order.itemSummary}</span>
                 </button>
               ))}

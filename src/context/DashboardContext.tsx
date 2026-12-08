@@ -8,6 +8,12 @@ import {
   useState,
   type ReactNode,
 } from 'react'
+import {
+  getCurrencyConfig,
+  setAppCurrency,
+  subscribeCurrency,
+  type CurrencyCode,
+} from '../lib/currency'
 import { buildHash, pageFromHash, workspaceFromHash } from '../nav'
 import { createPharmacyApi, usesRemoteApi, type PharmacyAdminApi } from '../services/api'
 import { authToken, login as loginRequest, setAuthToken } from '../services/http'
@@ -30,6 +36,8 @@ interface DashboardContextValue {
   activeStore: PharmacyLocation | null
   signedIn: boolean
   remote: boolean
+  /** Active system currency — forces money labels to re-render on change. */
+  currencyCode: CurrencyCode
   toasts: ToastItem[]
   go: (page: PageId, search?: string) => void
   openStore: (id: string, page?: PageId) => void
@@ -121,8 +129,11 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   const [signedIn, setSignedIn] = useState(() => Boolean(authToken()))
   const [toasts, setToasts] = useState<ToastItem[]>([])
   const [theme, setThemeState] = useState<Theme>(readTheme)
+  const [currencyCode, setCurrencyCode] = useState<CurrencyCode>(() => getCurrencyConfig().code)
   const toastTimer = useRef<number[]>([])
   const autoStoreRef = useRef(false)
+
+  useEffect(() => subscribeCurrency(() => setCurrencyCode(getCurrencyConfig().code)), [])
 
   const visiblePharmacies = useMemo(() => {
     if (!snapshot) return []
@@ -169,6 +180,15 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
 
   const reload = useCallback(async () => {
     const next = await api.getSnapshot()
+    setAppCurrency(
+      next.currencyConfig ??
+        next.settings?.currencyConfig ??
+        next.settings?.currency ??
+        next.mobileConfig?.currencyConfig ??
+        next.mobileConfig?.currencyCode ??
+        next.mobileConfig?.currency ??
+        'PKR',
+    )
     setSnapshot(next)
     setError('')
     return next
@@ -185,6 +205,15 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       api
         .getSnapshot()
         .then((next) => {
+          setAppCurrency(
+            next.currencyConfig ??
+              next.settings?.currencyConfig ??
+              next.settings?.currency ??
+              next.mobileConfig?.currencyConfig ??
+              next.mobileConfig?.currencyCode ??
+              next.mobileConfig?.currency ??
+              'PKR',
+          )
           setSnapshot(next)
           setError('')
         })
@@ -220,6 +249,15 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       .getSnapshot()
       .then((next) => {
         if (cancel) return
+        setAppCurrency(
+          next.currencyConfig ??
+            next.settings?.currencyConfig ??
+            next.settings?.currency ??
+            next.mobileConfig?.currencyConfig ??
+            next.mobileConfig?.currencyCode ??
+            next.mobileConfig?.currency ??
+            'PKR',
+        )
         setSnapshot(next)
         setError('')
         setLoading(false)
@@ -346,6 +384,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       activeStore,
       signedIn,
       remote: usesRemoteApi(),
+      currencyCode,
       toasts,
       go,
       openStore,
@@ -441,7 +480,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       recordPayout: (amount, note) => run((client) => client.recordPayout(amount, note), 'Payout recorded'),
       restock: (medicineId, quantity) => run((client) => client.restock(medicineId, quantity), 'Stock updated'),
     }),
-    [api, filteredSnapshot, loading, error, theme, page, activeStoreId, activeStore, signedIn, toasts, go, openStore, exitStore, reload, run, toast, expireSession],
+    [api, filteredSnapshot, loading, error, theme, page, activeStoreId, activeStore, signedIn, currencyCode, toasts, go, openStore, exitStore, reload, run, toast, expireSession],
   )
 
   return <DashboardContext.Provider value={value}>{children}</DashboardContext.Provider>

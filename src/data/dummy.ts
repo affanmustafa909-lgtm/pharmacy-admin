@@ -403,13 +403,13 @@ export function createInitialSnapshot(): AdminSnapshot {
         Silver: [
           'Refill reminder 3 days before a dose runs out',
           'Standard pharmacist chat during store hours',
-          'Free standard delivery over $35',
+          'Free standard delivery over Rs. 35',
         ],
         Gold: [
           '1.5 adherence points per filled prescription',
           'Priority pharmacist chat under 15 minutes',
           '2 same-day delivery credits each month',
-          'No service fee on refills up to $150',
+          'No service fee on refills up to Rs. 150',
         ],
         Platinum: [
           '2 points per filled prescription',
@@ -477,6 +477,16 @@ export function createInitialSnapshot(): AdminSnapshot {
       lowStockThreshold: 12,
       autoApproveRefills: false,
       showOutOfStock: true,
+      currency: 'PKR',
+      currencyConfig: {
+        code: 'PKR',
+        symbol: 'Rs.',
+        name: 'Pakistani Rupee',
+        locale: 'en-PK',
+        fractionDigits: 2,
+        convertsAmounts: false,
+        updatedAt: null,
+      },
     },
     payouts: [
       { id: 'pay1', amount: 4200, note: 'Weekly settlement · Midtown', at: at(17, 16, 0) },

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+﻿import { useEffect, useMemo, useState } from 'react'
+import { money } from '../lib/format'
 import { API_BASE } from '../services/http'
 
 const TOKEN_KEY = 'hera-customer-token'
@@ -639,7 +640,7 @@ export function CustomerApp() {
                 <h3 style={{ margin: 0 }}>{p.name} {p.strength}</h3>
                 <p style={{ margin: '4px 0' }}>{[p.brand, p.genericName, p.category].filter(Boolean).join(' • ')}</p>
                 <p style={{ margin: '4px 0' }}>
-                  ${Number(p.price).toFixed(2)} {p.unitLabel ? `/ ${p.unitLabel}` : ''}
+                  {money(Number(p.price))} {p.unitLabel ? `/ ${p.unitLabel}` : ''}
                   {p.rxRequired ? ' • Prescription required' : ''}
                 </p>
               </div>
@@ -729,7 +730,7 @@ export function CustomerApp() {
                     <p style={{ margin: '4px 0' }}>
                       <strong>{identifyResult.identified.product.name}</strong>
                       {' · '}
-                      ${Number(identifyResult.identified.product.price).toFixed(2)}
+                      {money(Number(identifyResult.identified.product.price))}
                     </p>
                     <p style={{ margin: '4px 0', color: '#555' }}>
                       {[
@@ -778,7 +779,7 @@ export function CustomerApp() {
                           {[p.brand, p.genericName, p.strength, p.unitLabel, p.matchLabel].filter(Boolean).join(' · ')}
                         </p>
                         <p style={{ margin: 0 }}>
-                          ${Number(p.price).toFixed(2)} · {soldOut(p) ? soldLabel(p) : 'In stock'}
+                          {money(Number(p.price))} · {soldOut(p) ? soldLabel(p) : 'In stock'}
                         </p>
                       </div>
                       <button onClick={() => addToCart(p)} disabled={soldOut(p)} style={green}>
@@ -800,7 +801,7 @@ export function CustomerApp() {
             <article key={l.product.id} style={{ ...card, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div>
                 <h3 style={{ margin: 0 }}>{l.product.name}</h3>
-                <p style={{ margin: '4px 0' }}>${(l.product.price * l.quantity).toFixed(2)}</p>
+                <p style={{ margin: '4px 0' }}>{money(l.product.price * l.quantity)}</p>
               </div>
               <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                 <button onClick={() => changeQty(l.product.id, -1)} style={btn}>-</button>
@@ -838,14 +839,14 @@ export function CustomerApp() {
               )}
               {quote ? (
                 <div>
-                  <p style={{ margin: '4px 0' }}>Products: ${quote.productSubtotal.toFixed(2)}</p>
-                  <p style={{ margin: '4px 0' }}>Delivery: ${quote.deliveryCharge.toFixed(2)}</p>
-                  <p style={{ margin: '4px 0' }}>Service: ${quote.serviceCharge.toFixed(2)}</p>
-                  {quote.bfpCharge > 0 && <p style={{ margin: '4px 0' }}>BFP: ${quote.bfpCharge.toFixed(2)}</p>}
-                  <p><strong>Total: ${quote.total.toFixed(2)}</strong></p>
+                  <p style={{ margin: '4px 0' }}>Products: {money(quote.productSubtotal)}</p>
+                  <p style={{ margin: '4px 0' }}>Delivery: {money(quote.deliveryCharge)}</p>
+                  <p style={{ margin: '4px 0' }}>Service: {money(quote.serviceCharge)}</p>
+                  {quote.bfpCharge > 0 && <p style={{ margin: '4px 0' }}>BFP: {money(quote.bfpCharge)}</p>}
+                  <p><strong>Total: {money(quote.total)}</strong></p>
                 </div>
               ) : (
-                <p><strong>Subtotal: ${cartTotal.toFixed(2)}</strong></p>
+                <p><strong>Subtotal: {money(cartTotal)}</strong></p>
               )}
               <button onClick={() => void placeOrder()} disabled={placing} style={green}>
                 {placing ? 'Placing order...' : isCardPayment ? 'Pay with card' : 'Place Order'}
@@ -862,7 +863,7 @@ export function CustomerApp() {
               <p style={{ color: '#9a6700', fontWeight: 700 }}>No real money is charged. Use test cards only.</p>
               {cardPhase === 'form' || cardPhase === 'failed' ? (
                 <>
-                  <p><strong>Total: ${(quote?.total ?? cartTotal).toFixed(2)}</strong></p>
+                  <p><strong>Total: {money(quote?.total ?? cartTotal)}</strong></p>
                   <label style={{ display: 'block', marginTop: 8 }}>Cardholder Name
                     <input value={cardholderName} onChange={e => setCardholderName(e.target.value)} style={{ width: '100%', padding: 10, marginTop: 4 }} />
                   </label>
@@ -890,7 +891,7 @@ export function CustomerApp() {
               {cardPhase === 'success' ? (
                 <div>
                   <p style={{ color: '#1f7a4d', fontWeight: 700 }}>Payment Successful</p>
-                  {cardTxn ? <p>Transaction {cardTxn.transactionId} · ${cardTxn.amount.toFixed(2)}</p> : null}
+                  {cardTxn ? <p>Transaction {cardTxn.transactionId} · {money(cardTxn.amount)}</p> : null}
                   {placing ? <p>Confirming order…</p> : null}
                   {cardError ? <p style={{ color: '#b42318' }}>{cardError}</p> : null}
                 </div>
@@ -908,7 +909,7 @@ export function CustomerApp() {
               <h3>Order #{order.id}</h3>
               <p>Store: {order.storeName}</p>
               <p>Items: {order.itemCount}</p>
-              <p>Total: ${order.total.toFixed(2)}</p>
+              <p>Total: {money(order.total)}</p>
               <p>Status: {order.status}</p>
               <p>Delivery: {order.deliveryType}</p>
               <p>Payment: {order.paymentLabel}</p>

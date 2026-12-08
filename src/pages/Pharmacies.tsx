@@ -4,6 +4,11 @@ import { Modal } from '../components/Modal'
 import { Toggle } from '../components/Toggle'
 import { useDashboard } from '../context/DashboardContext'
 import { money, storeStatusLabel } from '../lib/format'
+import {
+  googleMapsEmbedUrl,
+  googleMapsSearchUrl,
+  isPakistanMapPair,
+} from '../lib/pakistanMaps'
 import { apiFetch, fetchPrivateObjectUrl } from '../services/http'
 import type { PharmacyFee, PharmacyLocation, StoreStatus } from '../types'
 
@@ -202,17 +207,6 @@ function editFormFromStore(store: PharmacyLocation): EditStoreForm {
     acceptingOrders: store.acceptingOrders !== false,
     weeklyHours: store.weeklyHours ?? {},
   }
-}
-
-function isPakistanMapPair(lat: number, lng: number) {
-  return (
-    Number.isFinite(lat) &&
-    Number.isFinite(lng) &&
-    lat >= 23.6 &&
-    lat <= 37.2 &&
-    lng >= 60.85 &&
-    lng <= 77.15
-  )
 }
 
 function formatCloseAsOpenUntil(close: string): string {
@@ -693,9 +687,44 @@ export function PharmaciesPage() {
         </label>
       </div>
       <p className="sub">
-        No interactive map picker is available yet. Enter verified lat/lng as a pair, or clear both.
+        No interactive map picker is available yet. Enter verified Pakistan lat/lng as a pair, or clear both.
         Generic metro pins are not verified branch locations.
       </p>
+      {editForm.mapLat.trim() && editForm.mapLng.trim() ? (
+        <div style={{ display: 'grid', gap: 8, marginBottom: 12 }}>
+          <a
+            className="button ghost"
+            href={googleMapsSearchUrl({
+              lat: Number(editForm.mapLat),
+              lng: Number(editForm.mapLng),
+            })}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Open in Google Maps (Pakistan)
+          </a>
+          <iframe
+            title="Pakistan Google Maps preview"
+            src={googleMapsEmbedUrl({
+              lat: Number(editForm.mapLat),
+              lng: Number(editForm.mapLng),
+            })}
+            style={{ width: '100%', height: 220, border: 0, borderRadius: 12 }}
+          />
+        </div>
+      ) : (
+        <a
+          className="button ghost"
+          href={googleMapsSearchUrl({
+            address: [editForm.address, editForm.city, 'Pakistan'].filter(Boolean).join(', '),
+          })}
+          target="_blank"
+          rel="noreferrer"
+          style={{ marginBottom: 12 }}
+        >
+          Search address on Google Maps (Pakistan)
+        </a>
+      )}
 
       <label className="field">
         Delivery cities (comma-separated)
@@ -2702,6 +2731,43 @@ export function PharmaciesPage() {
             />
           </label>
         </div>
+        {createForm.mapLat.trim() && createForm.mapLng.trim() ? (
+          <div style={{ display: 'grid', gap: 8, marginBottom: 12 }}>
+            <a
+              className="button ghost"
+              href={googleMapsSearchUrl({
+                lat: Number(createForm.mapLat),
+                lng: Number(createForm.mapLng),
+              })}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Open in Google Maps (Pakistan)
+            </a>
+            <iframe
+              title="Pakistan Google Maps preview"
+              src={googleMapsEmbedUrl({
+                lat: Number(createForm.mapLat),
+                lng: Number(createForm.mapLng),
+              })}
+              style={{ width: '100%', height: 220, border: 0, borderRadius: 12 }}
+            />
+          </div>
+        ) : (
+          <a
+            className="button ghost"
+            href={googleMapsSearchUrl({
+              address: [createForm.address, createForm.city, 'Pakistan']
+                .filter(Boolean)
+                .join(', '),
+            })}
+            target="_blank"
+            rel="noreferrer"
+            style={{ marginBottom: 12 }}
+          >
+            Search address on Google Maps (Pakistan)
+          </a>
+        )}
         <p className="sub">
           Without a verified Pakistan map pin, the store saves in Admin but stays hidden from the Customer app.
         </p>

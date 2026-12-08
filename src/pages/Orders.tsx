@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { OrderDetail } from '../components/OrderDetail'
 import { OrderTable } from '../components/OrderTable'
 import { useDashboard } from '../context/DashboardContext'
@@ -21,10 +21,17 @@ export function OrdersPage() {
   const { snapshot, activeStoreId, activeStore } = useDashboard()
   const data = snapshot!
   const preset = hashQuery('customer')
+  const presetOrder = hashQuery('order')
   const [status, setStatus] = useState<OrderStatus | 'all'>('all')
-  const [query, setQuery] = useState('')
-  const [openId, setOpenId] = useState<string | null>(null)
+  const [query, setQuery] = useState(presetOrder)
+  const [openId, setOpenId] = useState<string | null>(presetOrder || null)
   const [unassignedOnly, setUnassignedOnly] = useState(false)
+
+  useEffect(() => {
+    if (!presetOrder) return
+    setQuery(presetOrder)
+    setOpenId(presetOrder)
+  }, [presetOrder])
   const orders = useMemo(() => {
     return data.orders.filter((order) => {
       const statusOk = status === 'all' || order.status === status

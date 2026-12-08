@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import { Toggle } from '../components/Toggle'
 import { useDashboard } from '../context/DashboardContext'
+import { money } from '../lib/format'
 import type { MobileConfig, PromoCode } from '../types'
 import { apiFetch } from '../services/http'
 
@@ -10,6 +11,8 @@ const emptyPromo = { code: 'SAVE5', label: 'Save on next order', discount: 5 }
 const FALLBACK_CONFIG: MobileConfig = {
   heroLight: 'Find Your',
   heroBold: 'Medicines Fast',
+  currency: 'Rs',
+  currencyCode: 'PKR',
   quickActions: [
     { id: 'upload', label: 'Upload', icon: 'camera-outline', href: '/scan' },
     { id: 'order', label: 'Order', icon: 'bag-outline', href: '/(tabs)/cart' },
@@ -59,7 +62,13 @@ export function MobileAppPage() {
   async function saveConfig() {
     setSaving(true)
     try {
-      await apiFetch('/admin/mobile-config', { method: 'PUT', body: JSON.stringify({ config }) })
+      // Currency is controlled only from Settings — never send it with mobile content saves.
+      const { currency: _c, currencyCode: _cc, currencyConfig: _cfg, ...content } = config as MobileConfig & {
+        currency?: unknown
+        currencyCode?: unknown
+        currencyConfig?: unknown
+      }
+      await apiFetch('/admin/mobile-config', { method: 'PUT', body: JSON.stringify({ config: content }) })
       await reload()
       notify('Mobile app content saved')
     } catch (error) {
@@ -156,6 +165,11 @@ export function MobileAppPage() {
           <label className="field">Bold line
             <input value={config.heroBold} onChange={(e) => setConfig({ ...config, heroBold: e.target.value })} />
           </label>
+          <p className="sub" style={{ marginBottom: 12 }}>
+            System currency is controlled in Settings → Currency settings (admin only). Current app
+            display: {config.currencyConfig?.symbol ?? (config.currencyCode === 'USD' ? '$' : 'Rs.')}{' '}
+            ({config.currencyCode ?? 'PKR'}).
+          </p>
           <h2 className="mt">Quick actions</h2>
           {config.quickActions.map((action, index) => (
             <div className="setting-row" key={action.id}>
@@ -278,7 +292,9 @@ export function MobileAppPage() {
             {promos.map((promo) => (
               <div className={promo.active ? 'offer is-on' : 'offer'} key={promo.id}>
                 <h3>{promo.code}</h3>
-                <p>{promo.label} · ${promo.discount.toFixed(2)} off</p>
+                <p>
+                  {promo.label} · {money(promo.discount)} off
+                </p>
                 <div className="spacer">
                   <Toggle on={promo.active} label={promo.code} onClick={() => void togglePromo(promo)} />
                   <button className="btn-soft" type="button" onClick={() => void removePromo(promo.id)}>

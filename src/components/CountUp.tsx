@@ -1,12 +1,25 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  formatAppMoney,
+  getCurrencyConfig,
+  subscribeCurrency,
+} from '../lib/currency'
 
 interface CountUpProps {
   value: number
+  /** Static prefix when not formatting as money. */
   prefix?: string
   decimals?: number
+  /** Format with the live system currency (PKR/USD). Prefer this for money tiles. */
+  money?: boolean
 }
 
-export function CountUp({ value, prefix = '', decimals = 0 }: CountUpProps) {
+export function CountUp({ value, prefix = '', decimals = 0, money = false }: CountUpProps) {
+  const currencyCode = useSyncExternalStore(
+    subscribeCurrency,
+    () => getCurrencyConfig().code,
+    () => getCurrencyConfig().code,
+  )
   const [display, setDisplay] = useState(0)
   const from = useRef(0)
 
@@ -30,7 +43,11 @@ export function CountUp({ value, prefix = '', decimals = 0 }: CountUpProps) {
     }
     frame = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(frame)
-  }, [value])
+  }, [value, currencyCode])
+
+  if (money) {
+    return <>{formatAppMoney(display, decimals, currencyCode)}</>
+  }
 
   return (
     <>

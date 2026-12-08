@@ -255,6 +255,35 @@ export function OrderDetail({ order, onClose }: { order: AdminOrder | null; onCl
                   ) : null}
                 </>
               ) : null}
+              {!isPickupOrder(order) ? (
+                <>
+                  <div className="profile-stat">
+                    <span>Delivery OTP</span>
+                    <b>
+                      {order.deliveryVerification?.otpVerified
+                        ? `Verified${order.deliveryVerification.otpVerifiedAt ? ` · ${formatWhen(order.deliveryVerification.otpVerifiedAt)}` : ''}`
+                        : order.deliveryVerification?.otpPending
+                          ? 'Code sent — awaiting verify'
+                          : order.deliveryVerification?.otpRequired
+                            ? 'Required — not verified'
+                            : 'Not required'}
+                    </b>
+                  </div>
+                  <div className="profile-stat">
+                    <span>POD photos</span>
+                    <b>
+                      {order.deliveryVerification?.proofCount ?? 0}
+                      {order.deliveryVerification?.proofRequired ? ' · required' : ' · optional'}
+                    </b>
+                  </div>
+                  {order.deliveryVerification?.arrivedAt ? (
+                    <div className="profile-stat">
+                      <span>Rider arrived</span>
+                      <b>{formatWhen(order.deliveryVerification.arrivedAt)}</b>
+                    </div>
+                  ) : null}
+                </>
+              ) : null}
               {order.transactionId ? (
                 <div className="profile-stat"><span>Transaction</span><b>{order.transactionId}</b></div>
               ) : null}

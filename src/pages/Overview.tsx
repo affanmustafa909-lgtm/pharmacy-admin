@@ -200,7 +200,7 @@ export function OverviewPage() {
               </select>
             )}
           </div>
-          <div className="balance-value"><CountUp value={metrics.netSales} prefix="$" decimals={2} /></div>
+          <div className="balance-value"><CountUp value={metrics.netSales} money decimals={2} /></div>
           <Delta value={metrics.salesDelta} note="vs last month" />
           <div className="btn-row mt">
             <button className="btn-dark" type="button" onClick={() => setPayoutOpen(true)}><Wallet size={15} /> Payout</button>
@@ -235,22 +235,22 @@ export function OverviewPage() {
           <div className="quad">
             <div className="stat-tile coral lift">
               <div className="stat-top">Today’s sales <span className="mini-ico"><ShoppingBag size={14} /></span></div>
-              <div className="stat-value"><CountUp value={metrics.ordersToday} prefix="$" /></div>
+              <div className="stat-value"><CountUp value={metrics.ordersToday} money /></div>
               <Delta value={metrics.ordersDelta} note="this month" />
             </div>
             <div className="stat-tile lift">
               <div className="stat-top">Refunds</div>
-              <div className="stat-value"><CountUp value={metrics.refunds} prefix="$" /></div>
+              <div className="stat-value"><CountUp value={metrics.refunds} money /></div>
               <Delta value={metrics.refundsDelta} note="this month" />
             </div>
             <div className="stat-tile lift">
               <div className="stat-top">Prescription sales</div>
-              <div className="stat-value"><CountUp value={metrics.rxRevenue} prefix="$" /></div>
+              <div className="stat-value"><CountUp value={metrics.rxRevenue} money /></div>
               <Delta value={metrics.rxDelta} note="this month" />
             </div>
             <div className="stat-tile lift">
               <div className="stat-top">Retail sales</div>
-              <div className="stat-value"><CountUp value={metrics.retailRevenue} prefix="$" /></div>
+              <div className="stat-value"><CountUp value={metrics.retailRevenue} money /></div>
               <Delta value={metrics.retailDelta} note="this month" />
             </div>
           </div>

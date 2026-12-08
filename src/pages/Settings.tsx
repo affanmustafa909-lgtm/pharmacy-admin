@@ -1,8 +1,94 @@
 import { useEffect, useState } from 'react'
 import { Toggle } from '../components/Toggle'
 import { useDashboard } from '../context/DashboardContext'
+import {
+  getCurrencyConfig,
+  normalizeCurrencyCode,
+  setAppCurrency,
+  type CurrencyCode,
+} from '../lib/currency'
 import { usesRemoteApi } from '../services/api'
 import { apiFetch } from '../services/http'
+
+const CURRENCY_OPTIONS: Array<{ code: CurrencyCode; label: string; hint: string }> = [
+  { code: 'PKR', label: 'PKR (Rs)', hint: 'Pakistani Rupee' },
+  { code: 'USD', label: 'USD ($)', hint: 'US Dollar' },
+]
+
+function CurrencySettingsCard() {
+  const { snapshot, reload, notify, currencyCode } = useDashboard()
+  const isAdmin = snapshot?.admin.roleKey === 'ADMIN'
+  const active = normalizeCurrencyCode(
+    snapshot?.currencyConfig?.code ??
+      snapshot?.settings.currencyConfig?.code ??
+      snapshot?.settings.currency ??
+      currencyCode ??
+      getCurrencyConfig().code,
+  )
+  const activeConfig = getCurrencyConfig()
+  const [saving, setSaving] = useState(false)
+
+  if (!isAdmin) {
+    return (
+      <article className="card">
+        <h2>Currency</h2>
+        <p className="sub">
+          System currency is managed by the pharmacy administrator. Active display:{' '}
+          {activeConfig.symbol} ({active}).
+        </p>
+      </article>
+    )
+  }
+
+  async function saveCurrency(code: CurrencyCode) {
+    if (saving || code === active) return
+    setSaving(true)
+    try {
+      const payload = (await apiFetch('/admin/currency', {
+        method: 'PUT',
+        body: JSON.stringify({ currency: code }),
+      })) as { currency?: { code: string; symbol: string; name?: string } }
+      setAppCurrency(payload.currency ?? code)
+      await reload()
+      notify(`Currency updated to ${code}. Portal, customer app, and rider app will use ${code}.`)
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Could not update currency')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <article className="card">
+      <h2>Currency settings</h2>
+      <p className="sub">
+        Global system currency for the admin portal, customer app, and rider app. Changing this updates
+        display formatting everywhere. Existing order and payment amounts are not converted.
+      </p>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
+        {CURRENCY_OPTIONS.map((option) => (
+          <button
+            key={option.code}
+            type="button"
+            className={active === option.code ? 'btn-dark' : 'btn-ghost'}
+            aria-pressed={active === option.code}
+            disabled={saving}
+            onClick={() => void saveCurrency(option.code)}
+            title={option.hint}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
+      <div className="profile-stat" style={{ marginTop: 12 }}>
+        <span>Active</span>
+        <b>
+          {active} · {activeConfig.symbol} · {activeConfig.name}
+        </b>
+      </div>
+    </article>
+  )
+}
 
 export function SettingsPage() {
   const { snapshot, updateSettings, updatePharmacy, setPharmacyOpen, activeStore, activeStoreId } = useDashboard()
@@ -123,6 +209,9 @@ export function SettingsPage() {
             <div className="profile-stat"><span>Orders today</span><b>{activeStore.ordersToday}</b></div>
           </article>
         </section>
+        <section style={{ marginTop: 16 }}>
+          <CurrencySettingsCard />
+        </section>
         <AccountCard />
       </>
     )
@@ -177,6 +266,7 @@ export function SettingsPage() {
             <Toggle on={settings.showOutOfStock} label="Show out of stock" onClick={() => void updateSettings({ showOutOfStock: !settings.showOutOfStock })} />
           </div>
         </article>
+        <CurrencySettingsCard />
         <article className="card">
           <h2>API connection</h2>
           <p className="sub">

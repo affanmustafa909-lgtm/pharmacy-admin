@@ -36,9 +36,25 @@ export type OrderActivity = {
   createdAt: string
 }
 
+export type CurrencyCode = 'PKR' | 'USD'
+export type AppCurrency = 'Rs' | '$'
+
+export type CurrencyConfig = {
+  code: CurrencyCode
+  symbol: string
+  name: string
+  locale: string
+  fractionDigits: number
+  convertsAmounts: false
+  updatedAt: string | null
+}
+
 export type MobileConfig = {
   heroLight: string
   heroBold: string
+  currency?: AppCurrency
+  currencyCode?: CurrencyCode
+  currencyConfig?: CurrencyConfig
   quickActions: { id: string; label: string; icon: string; href: string }[]
   deliveryOptions: { id: 'standard' | 'express'; title: string; eta: string; priceLabel: string; highlighted?: boolean }[]
   paymentMethods: {
@@ -205,6 +221,20 @@ export interface AdminOrder {
   codCollectedAmount?: number | null
   codCollectedAt?: string | null
   codCollectionNote?: string
+  deliveryVerification?: {
+    otpRequired?: boolean
+    otpVerified?: boolean
+    otpVerifiedAt?: string | null
+    otpPending?: boolean
+    otpExpiresAt?: string | null
+    otpSentAt?: string | null
+    arrivedAt?: string | null
+    emailStatus?: string | null
+    emailSentAt?: string | null
+    emailError?: string | null
+    proofRequired?: boolean
+    proofCount?: number
+  }
   activities?: OrderActivity[]
   createdAt: string
   productSubtotal?: number
@@ -463,6 +493,8 @@ export interface SettingsState {
   lowStockThreshold: number
   autoApproveRefills: boolean
   showOutOfStock: boolean
+  currency: CurrencyCode
+  currencyConfig?: CurrencyConfig
 }
 
 export interface Payout {
@@ -497,5 +529,6 @@ export interface AdminSnapshot {
   payouts: Payout[]
   promos?: PromoCode[]
   mobileConfig?: MobileConfig
+  currencyConfig?: CurrencyConfig
   dashboardCounts?: DashboardCounts
 }
