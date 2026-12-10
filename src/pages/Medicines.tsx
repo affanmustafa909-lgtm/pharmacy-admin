@@ -10,6 +10,21 @@ import { expiryLabel, expiryState, formatExpiry } from '../lib/expiry-Status'
 import { hashQuery } from '../nav'
 import { API_BASE, apiFetch } from '../services/http'
 
+type FormulaAlternative = {
+  id: string
+  name: string
+  brand?: string
+  genericName?: string
+  strength?: string
+  unitLabel?: string
+  price: number
+  inStock?: boolean
+  stock?: number
+  matchLabel?: string
+  matchTier?: string
+  storeName?: string
+}
+
 interface StockMove {
   id: string
   quantity: number
@@ -190,7 +205,11 @@ function alertState(item: { stock: number; expiry?: string | null }) {
 
 function productImageSrc(imageUrl?: string) {
   if (!imageUrl) return ''
-  return imageUrl.startsWith('http') ? imageUrl : `${API_BASE}${imageUrl}`
+  const trimmed = imageUrl.trim()
+  if (!trimmed) return ''
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) return trimmed
+  const path = trimmed.startsWith('/') ? trimmed : `/${trimmed}`
+  return `${API_BASE}${path}`
 }
 
 const emptyForm = () => ({
@@ -218,6 +237,8 @@ export function MedicinesPage() {
   const presetStore = hashQuery('store')
   const allMedicines = snapshot?.medicines ?? []
   const pharmacies = snapshot?.pharmacies ?? []
+  // Archived stores cannot take new medicines
+  const selectablePharmacies = pharmacies.filter((item) => item.status !== 'archived')
   const threshold = snapshot?.settings.lowStockThreshold ?? 0
 
   const [storeFilter, setStoreFilter] = useState(activeStoreId || presetStore || 'all')
@@ -243,6 +264,12 @@ export function MedicinesPage() {
   const [imageEditOpen, setImageEditOpen] = useState(false)
   const [categories, setCategories] = useState<string[]>(CATEGORY_OPTIONS)
   const [stockFilter, setStockFilter] = useState<'all' | 'in_stock' | 'low' | 'out' | 'expiring' | 'expired'>('all')
+  const [formulaAlts, setFormulaAlts] = useState<FormulaAlternative[]>([])
+  const [formulaLoading, setFormulaLoading] = useState(false)
+  const [formulaError, setFormulaError] = useState('')
+  const [formulaMessage, setFormulaMessage] = useState('')
+  const [formulaSafety, setFormulaSafety] = useState('')
+  const [formulaName, setFormulaName] = useState('')
   const editing = editingId !== null
 
   const medicines = useMemo(() => {
@@ -284,6 +311,44 @@ export function MedicinesPage() {
       setSelectedId(medicines[0].id)
     }
   }, [medicines, selectedId])
+
+  useEffect(() => {
+    if (!medicine?.id) {
+      setFormulaAlts([])
+      return
+    }
+    let cancel = false
+    setFormulaLoading(true)
+    setFormulaError('')
+    const params = new URLSearchParams()
+    if (medicine.storeId) params.set('storeId', medicine.storeId)
+    void apiFetch(`/catalog/products/${encodeURIComponent(medicine.id)}/alternatives?${params}`)
+      .then((payload) => {
+        if (cancel) return
+        const data = payload as {
+          exactAlternatives?: FormulaAlternative[]
+          relatedAlternatives?: FormulaAlternative[]
+          message?: string
+          safetyNote?: string
+          identified?: { formula?: string }
+        }
+        setFormulaAlts([...(data.exactAlternatives ?? []), ...(data.relatedAlternatives ?? [])])
+        setFormulaMessage(data.message ?? '')
+        setFormulaSafety(data.safetyNote ?? '')
+        setFormulaName(data.identified?.formula ?? medicine.genericName ?? '')
+      })
+      .catch((error: unknown) => {
+        if (cancel) return
+        setFormulaAlts([])
+        setFormulaError(error instanceof Error ? error.message : 'Could not load alternatives')
+      })
+      .finally(() => {
+        if (!cancel) setFormulaLoading(false)
+      })
+    return () => {
+      cancel = true
+    }
+  }, [medicine?.id, medicine?.storeId, medicine?.genericName])
 
   if (!snapshot) {
     return <div className="empty">Loading medicines…</div>
@@ -348,7 +413,7 @@ export function MedicinesPage() {
     setPendingImage(null)
     setForm({
       ...emptyForm(),
-      storeId: activeStoreId || (storeFilter !== 'all' ? storeFilter : pharmacies[0]?.id ?? ''),
+      storeId: activeStoreId || (storeFilter !== 'all' ? storeFilter : selectablePharmacies[0]?.id ?? ''),
     })
     setOpen(true)
   }
@@ -364,7 +429,7 @@ export function MedicinesPage() {
     setOriginalExpiry(iso)
     setPendingImage(null)
     setForm({
-      storeId: target.storeId ?? pharmacies[0]?.id ?? '',
+      storeId: target.storeId ?? selectablePharmacies[0]?.id ?? '',
       name: target.name,
       brand: target.brand,
       genericName: target.genericName ?? '',
@@ -444,7 +509,7 @@ export function MedicinesPage() {
     }
     if (pendingImage && !validImage(pendingImage)) return
 
-    const storeId = form.storeId || pharmacies[0]?.id || ''
+    const storeId = form.storeId || selectablePharmacies[0]?.id || ''
     const batch = form.batch.trim()
     const duplicate = allMedicines.some(
       (item) =>
@@ -462,32 +527,6 @@ export function MedicinesPage() {
     )
     if (skuTaken) {
       notify('This SKU is already used by another medicine in this store')
-      return
-    }
-    // SKU and batch belong to ONE medicine across ALL stores.
-    // The same medicine (same name) may reuse them in other stores; a different medicine may not.
-    const norm = (value?: string | null) => (value ?? '').trim().toLowerCase()
-    const skuOwner = allMedicines.find(
-      (item) => item.id !== editingId && norm(item.sku) === norm(sku) && norm(item.name) !== norm(name),
-    )
-    if (skuOwner) {
-      notify(`SKU ${sku} already belongs to "${skuOwner.name}"${skuOwner.storeName ? ` (${skuOwner.storeName})` : ''}. Use a different SKU.`)
-      return
-    }
-    const batchOwner = allMedicines.find(
-      (item) => item.id !== editingId && norm(item.batch) === norm(batch) && norm(item.name) !== norm(name),
-    )
-    if (batchOwner) {
-      notify(`Batch ${batch} already belongs to "${batchOwner.name}"${batchOwner.storeName ? ` (${batchOwner.storeName})` : ''}. Use a different batch.`)
-      return
-    }
-    // The same medicine in another store must use the same SKU as there (batch may differ).
-    const sameMedicineElsewhere = allMedicines.filter(
-      (item) => item.id !== editingId && item.storeId !== storeId && norm(item.name) === norm(name),
-    )
-    if (sameMedicineElsewhere.length > 0 && !sameMedicineElsewhere.some((item) => norm(item.sku) === norm(sku))) {
-      const first = sameMedicineElsewhere[0]
-      notify(`"${first.name}" already exists in ${first.storeName ?? 'another store'} with SKU ${first.sku}. Use the same SKU.`)
       return
     }
 
@@ -584,7 +623,9 @@ export function MedicinesPage() {
             <select className="select" value={storeFilter} onChange={(event) => setStoreFilter(event.target.value)} aria-label="Store">
               <option value="all">All stores</option>
               {pharmacies.map((pharmacy) => (
-                <option key={pharmacy.id} value={pharmacy.id}>{pharmacy.name}</option>
+                <option key={pharmacy.id} value={pharmacy.id}>
+                  {pharmacy.name}{pharmacy.status === 'archived' ? ' (archived)' : ''}
+                </option>
               ))}
             </select>
           )}
@@ -824,6 +865,46 @@ export function MedicinesPage() {
         </article>
       </section> : null}
 
+      {medicine ? (
+        <article className="card" style={{ marginBottom: 16 }}>
+          <div className="block-head">
+            <h2>Same formula / Alternatives</h2>
+            <span className="count-pill">{formulaAlts.length}</span>
+          </div>
+          <p className="sub">
+            {formulaName ? (
+              <>
+                Active ingredient: <strong>{formulaName}</strong>.{' '}
+              </>
+            ) : null}
+            {formulaSafety ||
+              'Matches use recorded generic name. Confirm substitutions with a pharmacist — formula match is not a clinical interchangeability claim.'}
+          </p>
+          {formulaLoading ? <p className="sub">Loading alternatives…</p> : null}
+          {formulaError ? <p className="sub" style={{ color: '#d92d20' }}>{formulaError}</p> : null}
+          {!formulaLoading && !formulaError && formulaAlts.length === 0 ? (
+            <p className="sub">{formulaMessage || 'No same-formula alternatives at this pharmacy.'}</p>
+          ) : null}
+          {formulaAlts.map((item) => (
+            <div className="fee-row" key={item.id}>
+              <div>
+                <strong>{item.name}</strong>
+                <p className="sub">
+                  {[item.brand, item.strength, item.unitLabel, item.matchLabel].filter(Boolean).join(' · ')}
+                </p>
+              </div>
+              <div className="btn-row">
+                <span className="count-pill">{money(item.price)}</span>
+                <span className="count-pill">{item.inStock ? `Stock ${item.stock ?? '—'}` : 'Out of stock'}</span>
+                <button className="btn-soft" type="button" onClick={() => selectMedicine(item.id)}>
+                  Open
+                </button>
+              </div>
+            </div>
+          ))}
+        </article>
+      ) : null}
+
       {medicine ? <StockHistory key={medicine.id} productId={medicine.id} stock={medicine.stock} onChanged={() => void reload()} /> : null}
 
       <Modal open={open} title={editing ? 'Edit medicine' : 'New medicine'} subtitle="Prices and stock save to the shared catalog and appear in the app when online sales are on." onClose={closeForm}>
@@ -833,7 +914,7 @@ export function MedicinesPage() {
             disabled={Boolean(activeStoreId)}
             onChange={(event) => setForm({ ...form, storeId: event.target.value })}
           >
-            {pharmacies.map((pharmacy) => (
+            {selectablePharmacies.map((pharmacy) => (
               <option key={pharmacy.id} value={pharmacy.id}>{pharmacy.name}</option>
             ))}
           </select>

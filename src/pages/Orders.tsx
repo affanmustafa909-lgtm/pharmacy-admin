@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { OrderDetail } from '../components/OrderDetail'
 import { OrderTable } from '../components/OrderTable'
 import { useDashboard } from '../context/DashboardContext'
+import { money } from '../lib/format'
 import { hashQuery } from '../nav'
 import type { OrderStatus } from '../types'
 
@@ -23,15 +24,33 @@ export function OrdersPage() {
   const [status, setStatus] = useState<OrderStatus | 'all'>('all')
   const [query, setQuery] = useState('')
   const [openId, setOpenId] = useState<string | null>(null)
+  const [unassignedOnly, setUnassignedOnly] = useState(false)
   const orders = useMemo(() => {
     return data.orders.filter((order) => {
       const statusOk = status === 'all' || order.status === status
       const customerOk = !preset || order.customerId === preset
       const storeOk = !activeStoreId || order.pharmacyId === activeStoreId
-      const text = `${order.id} ${order.customerName} ${order.itemSummary} ${order.pharmacyName}`.toLowerCase()
-      return statusOk && customerOk && storeOk && text.includes(query.trim().toLowerCase())
+      const unassignedOk =
+        !unassignedOnly ||
+        (order.deliveryType !== 'pickup' &&
+          !order.riderId &&
+          order.status !== 'cancelled' &&
+          order.status !== 'delivered')
+      const text = `${order.id} ${order.customerName} ${order.itemSummary} ${order.pharmacyName} ${order.riderName || 'unassigned'}`.toLowerCase()
+      return statusOk && customerOk && storeOk && unassignedOk && text.includes(query.trim().toLowerCase())
     })
-  }, [data.orders, preset, query, status, activeStoreId])
+  }, [data.orders, preset, query, status, activeStoreId, unassignedOnly])
+
+  const totals = useMemo(() => {
+    const active = orders.filter((order) => order.status !== 'cancelled')
+    return {
+      count: orders.length,
+      products: active.reduce((sum, order) => sum + (order.productSubtotal ?? 0), 0),
+      delivery: active.reduce((sum, order) => sum + (order.deliveryCharge ?? 0), 0),
+      total: active.reduce((sum, order) => sum + order.total, 0),
+    }
+  }, [orders])
+
   const customer = data.customers.find((item) => item.id === preset)
 
   return (
@@ -48,6 +67,26 @@ export function OrdersPage() {
           </p>
         </div>
       </div>
+
+      <section className="order-summary-strip">
+        <article className="card">
+          <div className="stat-top">Orders</div>
+          <div className="order-strip-value">{totals.count}</div>
+        </article>
+        <article className="card">
+          <div className="stat-top">Products subtotal</div>
+          <div className="order-strip-value">{money(totals.products)}</div>
+        </article>
+        <article className="card">
+          <div className="stat-top">Delivery charges</div>
+          <div className="order-strip-value">{money(totals.delivery)}</div>
+        </article>
+        <article className="card">
+          <div className="stat-top">Total revenue</div>
+          <div className="order-strip-value">{money(totals.total)}</div>
+        </article>
+      </section>
+
       <article className="card">
         <div className="table-head">
           <div className="inline-actions">
@@ -56,6 +95,13 @@ export function OrdersPage() {
                 {filter.label}
               </button>
             ))}
+            <button
+              className={unassignedOnly ? 'chip is-on' : 'chip'}
+              type="button"
+              onClick={() => setUnassignedOnly((value) => !value)}
+            >
+              Unassigned
+            </button>
           </div>
           <label className="search">
             <span className="sr-only">Search orders</span>

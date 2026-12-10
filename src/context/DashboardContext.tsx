@@ -42,7 +42,7 @@ interface DashboardContextValue {
   notify: (text: string) => void
   run: (task: (api: PharmacyAdminApi) => Promise<void>, success: string) => Promise<boolean>
   updateOrderStatus: (id: string, status: OrderStatus) => Promise<boolean>
-  assignRider: (orderId: string, riderId: string | null) => Promise<boolean>
+  assignOrderRider: (orderNumber: string, riderId: string) => Promise<boolean>
   createMedicine: (input: NewMedicineInput) => Promise<string | null>
   updateMedicine: (id: string, patch: Partial<Medicine>) => Promise<boolean>
   deactivateMedicine: (id: string) => Promise<boolean>
@@ -169,6 +169,42 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     return next
   }, [api])
 
+  // Live auto-refresh so new orders placed from the mobile app appear automatically
+  useEffect(() => {
+    if (!signedIn) return
+    let busy = false
+
+    const syncNow = () => {
+      if (busy || document.visibilityState === 'hidden') return
+      busy = true
+      api
+        .getSnapshot()
+        .then((next) => {
+          setSnapshot(next)
+          setError('')
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          busy = false
+        })
+    }
+
+    const interval = window.setInterval(syncNow, 4000)
+    const onFocus = () => syncNow()
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') syncNow()
+    }
+
+    window.addEventListener('focus', onFocus)
+    document.addEventListener('visibilitychange', onVisibility)
+
+    return () => {
+      window.clearInterval(interval)
+      window.removeEventListener('focus', onFocus)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [api, signedIn])
+
   useEffect(() => {
     if (!signedIn) {
       setLoading(false)
@@ -235,14 +271,16 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     setPage(next)
     const hash = buildHash(next, search, activeStoreId ?? '')
     if (window.location.hash !== hash) history.pushState(null, '', hash)
-  }, [activeStoreId])
+    void reload().catch(() => undefined)
+  }, [activeStoreId, reload])
 
   const openStore = useCallback((id: string, nextPage: PageId = 'overview') => {
     setActiveStoreId(id)
     setPage(nextPage)
     const hash = buildHash(nextPage, '', id)
     if (window.location.hash !== hash) history.pushState(null, '', hash)
-  }, [])
+    void reload().catch(() => undefined)
+  }, [reload])
 
   const exitStore = useCallback(() => {
     setActiveStoreId(null)
@@ -326,8 +364,8 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       notify: toast,
       run,
       updateOrderStatus: (id, status) => run((client) => client.updateOrderStatus(id, status), 'Order updated'),
-      assignRider: (orderId, riderId) =>
-        run((client) => client.assignRider(orderId, riderId), riderId ? 'Rider assigned' : 'Rider removed'),
+      assignOrderRider: (orderNumber, riderId) =>
+        run((client) => client.assignOrderRider(orderNumber, riderId), 'Rider assigned'),
       createMedicine: async (input) => {
         let id: string
         try {

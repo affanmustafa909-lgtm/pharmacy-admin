@@ -1,31 +1,34 @@
 import { useEffect, useMemo, useState } from 'react'
+import { HealthTab, QuoteCard, RewardsTab, StoreDetails, StorePicker, TrackingPanel, storeAvailability, type PortalStore, type PrescriptionQuote } from './PortalExtras'
 import { API_BASE } from '../services/http'
-import {
-  AddressesSection,
-  FavoritesSection,
-  ReminderWatcher,
-  RemindersSection,
-  SavedAddressPicker,
-  TrackOrder,
-  loadFavoriteIds,
-  setFavorite,
-  type FavoriteItem,
-} from './WebParity'
+import LocationPicker from './LocationPicker'
 
 const TOKEN_KEY = 'hera-customer-token'
 const USER_KEY = 'hera-customer-user'
+const DARK_KEY = 'hera-customer-dark'
 
-// Catalog routes ka prefix backend ki main file mein tay hota hai.
-// Page khud ye prefixes try karta hai jab tak ek chal na jaye.
+// Dark mode inverts the page colours; images and the map are inverted back so they look natural.
+// The focus outline and reduced-motion rules improve keyboard and accessibility support.
+const PORTAL_CSS = `
+  .hera-dark { filter: invert(1) hue-rotate(180deg); }
+  .hera-dark img, .hera-dark canvas, .hera-dark iframe, .hera-dark .leaflet-container { filter: invert(1) hue-rotate(180deg); }
+  .hera-portal button:focus-visible, .hera-portal input:focus-visible, .hera-portal select:focus-visible { outline: 3px solid #1f7a4d; outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) { .hera-portal * { animation: none !important; transition: none !important; } }
+`
+
+// The catalog route prefix is defined in the backend entry file.
+// The page tries these prefixes until one works.
 const CATALOG_PREFIXES = ['/catalog', '', '/mobile', '/customer', '/store']
 let catalogPrefix: string | null = null
 
-// Prescription routes ka prefix bhi isi tarah dhoondha jata hai.
+// The prescription route prefix is resolved the same way.
 const RX_PREFIXES = ['/prescriptions', '/customer/prescriptions', '/mobile/prescriptions', '/rx']
 let rxPrefix: string | null = null
 
 interface CustomerOrder {
   id: string
+  storeId?: string
+  items?: { productId: string; name: string; quantity: number }[]
   total: number
   status: string
   storeName: string
@@ -33,32 +36,28 @@ interface CustomerOrder {
   paymentLabel: string
   createdAt: string
   itemCount: number
-  paymentStatus?: string
-  refundAmount?: number
-  refundReason?: string
 }
 
-interface StoreItem {
-  id: string
-  name: string
-  address?: string
-  openUntil?: string
-}
+type StoreItem = PortalStore
 
-// Catalog product ki shakal exact pata nahi, isliye sab fields optional rakhi hain.
+// The exact catalog product shape is unknown, so fields are kept optional.
 interface ProductItem {
   id: string
   storeId?: string
   name: string
   brand?: string
+  genericName?: string
   strength?: string
   category?: string
+  imageUrl?: string
   price: number
   unitLabel?: string
   stock?: number
   inStock?: boolean
   rxRequired?: boolean
   expired?: boolean
+  matchLabel?: string
+  matchTier?: string
 }
 
 interface MyPrescription {
@@ -70,11 +69,29 @@ interface MyPrescription {
   scannedText: string
   verifiedItems: { name: string; approvedQty?: number; quantity?: string }[]
   submittedAt: string
+  quote?: PrescriptionQuote
 }
 
 type CartLine = { product: ProductItem; quantity: number }
-type Tab = 'medicines' | 'cart' | 'orders' | 'prescriptions' | 'complaints' | 'addresses' | 'favorites' | 'reminders'
-type Quote = { total: number; productSubtotal: number; deliveryCharge: number; serviceCharge: number; bfpCharge: number; discount: number; etaMinutes?: number; lines?: { kind: string; label: string; amount: number }[] }
+type Tab = 'medicines' | 'cart' | 'orders' | 'prescriptions' | 'scan' | 'rewards' | 'health'
+
+const SELECTED_STORE_KEY = 'hera-customer-selected-store'
+
+type IdentifyResult = {
+  identified: {
+    product: ProductItem
+    formulaVerified: boolean
+    formula: string
+    strength: string
+    dosageForm: string
+  } | null
+  exactAlternatives: ProductItem[]
+  relatedAlternatives: ProductItem[]
+  message: string
+  safetyNote: string
+  formulaVerified: boolean
+}
+type Quote = { total: number; productSubtotal: number; deliveryCharge: number; serviceCharge: number; bfpCharge: number; discount: number; promoCode?: string | null; etaMinutes?: number }
 
 class ApiError extends Error {
   status: number
@@ -90,9 +107,18 @@ async function customerFetch(path: string, init: RequestInit = {}) {
     window.location.href = '/customer-login'
     throw new ApiError('Sign in required', 401)
   }
+  const isFormData = typeof FormData !== 'undefined' && init.body instanceof FormData
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${token}`,
+    ...(init.headers as Record<string, string> | undefined),
+  }
+  // Browser must set multipart boundary itself for FormData uploads.
+  if (!isFormData && !headers['Content-Type']) {
+    headers['Content-Type'] = 'application/json'
+  }
   const response = await fetch(`${API_BASE}${path}`, {
     ...init,
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, ...(init.headers ?? {}) },
+    headers,
   })
   if (response.status === 401) {
     sessionStorage.removeItem(TOKEN_KEY)
@@ -124,7 +150,7 @@ async function catalogFetch(path: string) {
   throw last instanceof Error ? last : new Error('Catalog route not found')
 }
 
-// Photo upload ke liye: FormData ke saath Content-Type browser khud lagata hai.
+// For photo uploads the browser sets Content-Type for FormData.
 async function rxRequest(path: string, init: RequestInit = {}) {
   const token = sessionStorage.getItem(TOKEN_KEY)
   if (!token) {
@@ -172,158 +198,16 @@ const RX_STATUS: Record<string, string> = {
 const MAX_RX_BYTES = 5 * 1024 * 1024
 
 const card = { background: 'white', padding: 20, marginBottom: 15, borderRadius: 12 } as const
+/** Resolves a product image path from the backend into a full URL. */
+function productImageSrc(imageUrl?: string) {
+  const trimmed = (imageUrl ?? '').trim()
+  if (!trimmed) return ''
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) return trimmed
+  return `${API_BASE}${trimmed.startsWith('/') ? trimmed : `/${trimmed}`}`
+}
+
 const btn = { padding: '8px 14px', borderRadius: 8, border: 'none', cursor: 'pointer' } as const
 const green = { ...btn, background: '#1f7a4d', color: 'white' } as const
-
-type MyComplaint = {
-  id: string
-  number: string
-  orderNumber: string
-  category: string
-  subject: string
-  description: string
-  status: string
-  resolution: string
-  createdAt: string
-  replies: { id: string; from: string; text: string; createdAt: string }[]
-}
-
-const COMPLAINT_STATUS: Record<string, string> = {
-  open: 'Received',
-  in_review: 'Being reviewed',
-  responded: 'Replied by pharmacy',
-  resolved: 'Resolved',
-  closed: 'Closed',
-}
-
-function ComplaintsSection({ orders }: { orders: CustomerOrder[] }) {
-  const [list, setList] = useState<MyComplaint[]>([])
-  const [orderNumber, setOrderNumber] = useState('')
-  const [category, setCategory] = useState('Delivery')
-  const [subject, setSubject] = useState('')
-  const [description, setDescription] = useState('')
-  const [reply, setReply] = useState<Record<string, string>>({})
-  const [msg, setMsg] = useState('')
-  const [err, setErr] = useState('')
-  const [busy, setBusy] = useState(false)
-
-  async function load() {
-    try {
-      const data = (await customerFetch('/complaints/mine')) as { complaints: MyComplaint[] }
-      setList(data.complaints)
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Could not load complaints')
-    }
-  }
-  useEffect(() => {
-    void load()
-  }, [])
-
-  async function submit() {
-    setErr('')
-    setMsg('')
-    setBusy(true)
-    try {
-      await customerFetch('/complaints', {
-        method: 'POST',
-        body: JSON.stringify({ orderNumber: orderNumber || undefined, category, subject, description }),
-      })
-      setSubject('')
-      setDescription('')
-      setOrderNumber('')
-      setMsg('Your complaint was sent. The pharmacy will reply here.')
-      await load()
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Could not send the complaint')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function sendReply(id: string) {
-    const text = (reply[id] ?? '').trim()
-    if (!text) return
-    setErr('')
-    try {
-      await customerFetch(`/complaints/${id}/reply`, { method: 'POST', body: JSON.stringify({ text }) })
-      setReply({ ...reply, [id]: '' })
-      await load()
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Could not send the reply')
-    }
-  }
-
-  return (
-    <section>
-      <div style={card}>
-        <h3>Make a complaint</h3>
-        <p>
-          <label>
-            Order{' '}
-            <select value={orderNumber} onChange={e => setOrderNumber(e.target.value)} style={{ padding: 8 }}>
-              <option value="">Not about an order</option>
-              {orders.map(o => (
-                <option key={o.id} value={o.id}>#{o.id} - {o.storeName}</option>
-              ))}
-            </select>
-          </label>{' '}
-          <label>
-            Type{' '}
-            <select value={category} onChange={e => setCategory(e.target.value)} style={{ padding: 8 }}>
-              {['Delivery', 'Wrong medicine', 'Quality', 'Refund', 'Staff', 'Other'].map(c => (
-                <option key={c}>{c}</option>
-              ))}
-            </select>
-          </label>
-        </p>
-        <input
-          value={subject}
-          onChange={e => setSubject(e.target.value)}
-          placeholder="Subject"
-          style={{ width: '100%', padding: 12, margin: '4px 0 8px', boxSizing: 'border-box' }}
-        />
-        <textarea
-          value={description}
-          onChange={e => setDescription(e.target.value)}
-          placeholder="What went wrong?"
-          rows={3}
-          style={{ width: '100%', padding: 12, margin: '0 0 12px', boxSizing: 'border-box' }}
-        />
-        {err && <p style={{ color: 'red' }}>{err}</p>}
-        {msg && <p style={{ color: '#1f7a4d' }}>{msg}</p>}
-        <button onClick={submit} disabled={busy} style={green}>{busy ? 'Sending...' : 'Send complaint'}</button>
-      </div>
-
-      <h3>My complaints</h3>
-      {list.length === 0 && <p>You have not made any complaints.</p>}
-      {list.map(item => (
-        <article key={item.id} style={card}>
-          <h3 style={{ margin: 0 }}>{item.number}: {item.subject}</h3>
-          <p style={{ margin: '4px 0' }}><strong>Status: {COMPLAINT_STATUS[item.status] ?? item.status}</strong></p>
-          <p style={{ margin: '4px 0' }}>{item.orderNumber ? `Order #${item.orderNumber} · ` : ''}{item.category} · {new Date(item.createdAt).toLocaleString()}</p>
-          <p style={{ margin: '4px 0' }}>{item.description}</p>
-          {item.resolution && <p style={{ margin: '4px 0' }}><strong>Resolution:</strong> {item.resolution}</p>}
-          {item.replies.map(r => (
-            <p key={r.id} style={{ margin: '4px 0', paddingLeft: 10, borderLeft: '3px solid #1f7a4d' }}>
-              <strong>{r.from}:</strong> {r.text}
-            </p>
-          ))}
-          {item.status !== 'closed' && (
-            <p>
-              <input
-                value={reply[item.id] ?? ''}
-                onChange={e => setReply({ ...reply, [item.id]: e.target.value })}
-                placeholder="Write a reply"
-                style={{ padding: 8, width: '70%' }}
-              />{' '}
-              <button onClick={() => void sendReply(item.id)} style={btn}>Reply</button>
-            </p>
-          )}
-        </article>
-      ))}
-    </section>
-  )
-}
 
 export function CustomerApp() {
   const [tab, setTab] = useState<Tab>('medicines')
@@ -334,29 +218,66 @@ export function CustomerApp() {
   const [cart, setCart] = useState<CartLine[]>([])
   const [search, setSearch] = useState('')
   const [deliveryType, setDeliveryType] = useState<'standard' | 'express' | 'pickup'>('standard')
-  const [paymentLabel, setPaymentLabel] = useState('Cash on delivery')
+  const [paymentLabel, setPaymentLabel] = useState('Cash on Delivery')
   const [address, setAddress] = useState('')
-  const [quote, setQuote] = useState<Quote | null>(null)
-  const [promoInput, setPromoInput] = useState('')
-  const [appliedPromo, setAppliedPromo] = useState('')
+  const [addressId, setAddressId] = useState('')
+  // The store the cart belongs to. Browsing another store never changes it.
+  const [cartStoreId, setCartStoreId] = useState('')
+  const [promoCode, setPromoCode] = useState('')
   const [promoError, setPromoError] = useState('')
+  const [dark, setDark] = useState(() => {
+    try {
+      return localStorage.getItem(DARK_KEY) === '1'
+    } catch {
+      return false
+    }
+  })
+  const toggleDark = () => {
+    setDark(current => {
+      try {
+        localStorage.setItem(DARK_KEY, current ? '0' : '1')
+      } catch {
+        /* storage unavailable */
+      }
+      return !current
+    })
+  }
+  const [trackingOrder, setTrackingOrder] = useState('')
+  const [detailsOpen, setDetailsOpen] = useState(false)
+  const [quote, setQuote] = useState<Quote | null>(null)
   const [loading, setLoading] = useState(true)
   const [placing, setPlacing] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [refreshKey, setRefreshKey] = useState(0)
-  const [favIds, setFavIds] = useState<string[]>([])
-  const [trackNumber, setTrackNumber] = useState('')
+  const [cardOpen, setCardOpen] = useState(false)
+  const [cardPhase, setCardPhase] = useState<'form' | 'processing' | 'success' | 'failed'>('form')
+  const [cardholderName, setCardholderName] = useState('')
+  const [cardNumber, setCardNumber] = useState('')
+  const [cardExpiry, setCardExpiry] = useState('')
+  const [cardCvv, setCardCvv] = useState('')
+  const [cardError, setCardError] = useState('')
+  const [cardTxn, setCardTxn] = useState<{ id: string; transactionId: string; amount: number } | null>(null)
+  const [payIdempotency, setPayIdempotency] = useState(() => `webpay_${Date.now()}`)
 
   // Prescriptions
   const [rxList, setRxList] = useState<MyPrescription[]>([])
   const [rxStoreId, setRxStoreId] = useState('')
   const [rxFile, setRxFile] = useState<File | null>(null)
   const [rxNote, setRxNote] = useState('')
-  const [rxDoctor, setRxDoctor] = useState('')
   const [rxText, setRxText] = useState('')
   const [rxBusy, setRxBusy] = useState(false)
   const [rxError, setRxError] = useState('')
+
+  // Scan / OCR / alternatives
+  const [scanText, setScanText] = useState('')
+  const [scanQuery, setScanQuery] = useState('')
+  const [ocrHint, setOcrHint] = useState('')
+  const [ocrConfidence, setOcrConfidence] = useState<number | null>(null)
+  const [ocrLoading, setOcrLoading] = useState(false)
+  const [identifyLoading, setIdentifyLoading] = useState(false)
+  const [identifyError, setIdentifyError] = useState('')
+  const [identifyResult, setIdentifyResult] = useState<IdentifyResult | null>(null)
 
   const user = useMemo(() => {
     try {
@@ -370,6 +291,32 @@ export function CustomerApp() {
     const data = await customerFetch('/orders/mine')
     setOrders(data.orders || [])
   }
+
+  const [deliveryCodes, setDeliveryCodes] = useState<Record<string, string>>({})
+
+  async function loadDeliveryCodes() {
+    const data = await customerFetch('/notifications/mine')
+    const codes: Record<string, string> = {}
+    // Notifications arrive newest first, so keep the first code found per order
+    for (const item of data.notifications || []) {
+      const orderNumber = item.data?.orderNumber
+      if (item.type === 'delivery_otp' && orderNumber && !codes[orderNumber]) codes[orderNumber] = item.body
+    }
+    setDeliveryCodes(codes)
+  }
+
+  async function refreshOrders() {
+    setError('')
+    try {
+      await Promise.all([loadOrders(), loadDeliveryCodes()])
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not refresh orders')
+    }
+  }
+
+  useEffect(() => {
+    if (tab === 'orders') void refreshOrders()
+  }, [tab])
 
   async function loadRx() {
     try {
@@ -390,8 +337,15 @@ export function CustomerApp() {
         const list: StoreItem[] = data.stores || []
         setStores(list)
         if (list[0]) {
-          setStoreId(list[0].id)
-          setRxStoreId(list[0].id)
+          let saved = ''
+          try {
+            saved = localStorage.getItem(SELECTED_STORE_KEY) ?? ''
+          } catch {
+            saved = ''
+          }
+          const first = list.find(item => item.id === saved) ?? list[0]
+          setStoreId(first.id)
+          setRxStoreId(first.id)
         }
         await loadOrders()
       } catch (err) {
@@ -422,43 +376,93 @@ export function CustomerApp() {
   const cartTotal = cart.reduce((sum, l) => sum + l.product.price * l.quantity, 0)
   const cartCount = cart.reduce((sum, l) => sum + l.quantity, 0)
 
-  // Checkout ka asli total (delivery/service charges ke saath) backend se
+  // Fetch the final checkout total (with delivery and service charges) from the backend
   useEffect(() => {
-    if (cart.length === 0 || !storeId) {
+    if (cart.length === 0 || !cartStoreId) {
       setQuote(null)
       return
     }
     customerFetch('/orders/quote', {
       method: 'POST',
       body: JSON.stringify({
-        storeId,
+        storeId: cartStoreId,
         deliveryType,
-        ...(appliedPromo ? { promoCode: appliedPromo } : {}),
+        promoCode: promoCode.trim() || undefined,
+        addressId: deliveryType === 'pickup' ? undefined : addressId || undefined,
         items: cart.map(l => ({ productId: l.product.id, quantity: l.quantity })),
       }),
     })
-      .then(q => {
-        setQuote(q)
-        if (appliedPromo) setPromoError('')
+      .then(result => {
+        setQuote(result)
+        setPromoError('')
       })
       .catch(err => {
         setQuote(null)
-        if (appliedPromo) {
-          // A promo that does not work is dropped so the normal price still shows.
-          setPromoError((err instanceof Error ? err.message : 'Promo code is not valid').replace(/\s*\[.*\]$/, ''))
-          setAppliedPromo('')
-        }
+        setPromoError(promoCode.trim() && err instanceof Error ? err.message : '')
       })
-  }, [cart, storeId, deliveryType, appliedPromo])
+  }, [cart, cartStoreId, deliveryType, addressId, promoCode])
 
+  // Browsing a different store never touches the cart; it is only emptied when the customer adds from another store.
   function changeStore(id: string) {
-    if (cart.length > 0 && !window.confirm('Changing the store will empty your cart. Continue?')) return
-    setCart([])
     setStoreId(id)
+    setDetailsOpen(false)
+    try {
+      localStorage.setItem(SELECTED_STORE_KEY, id)
+    } catch {
+      // Saving the choice is optional
+    }
   }
+
+  // Puts the items of a past order back into the cart, using current catalog data.
+  async function reorder(order: CustomerOrder) {
+    setError('')
+    setNotice('')
+    if (!order.storeId || !order.items || order.items.length === 0) {
+      setError('This order cannot be reordered.')
+      return
+    }
+    if (cart.length > 0 && !window.confirm('Reordering replaces the items currently in your cart. Continue?')) return
+    try {
+      const data = await catalogFetch(`/products?storeId=${encodeURIComponent(order.storeId)}&q=`)
+      const available: ProductItem[] = data.products || []
+      const lines: CartLine[] = []
+      const skipped: string[] = []
+      for (const item of order.items) {
+        const product = available.find(candidate => candidate.id === item.productId)
+        const unavailable = !product || product.expired === true || product.inStock === false || (product.stock !== undefined && product.stock <= 0)
+        if (unavailable) {
+          skipped.push(item.name)
+          continue
+        }
+        const quantity = product.stock !== undefined ? Math.min(item.quantity, product.stock) : item.quantity
+        lines.push({ product, quantity })
+      }
+      if (lines.length === 0) {
+        setError('None of these medicines are available right now.')
+        return
+      }
+      setCart(lines)
+      setCartStoreId(order.storeId)
+      changeStore(order.storeId)
+      setTab('cart')
+      setNotice(skipped.length > 0 ? `Added to cart. Not available right now: ${skipped.join(', ')}.` : 'Items added to your cart.')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not reorder')
+    }
+  }
+
+  const cartStoreName = stores.find(item => item.id === cartStoreId)?.name ?? ''
 
   function addToCart(product: ProductItem) {
     setNotice('')
+    if (cart.length > 0 && cartStoreId && cartStoreId !== storeId) {
+      const message = `Your cart has items from ${cartStoreName || 'another store'}. Adding this medicine will empty the cart. Continue?`
+      if (!window.confirm(message)) return
+      setCart([{ product, quantity: 1 }])
+      setCartStoreId(storeId)
+      return
+    }
+    setCartStoreId(storeId)
     setCart(prev => {
       const found = prev.find(l => l.product.id === product.id)
       if (found) return prev.map(l => (l.product.id === product.id ? { ...l, quantity: l.quantity + 1 } : l))
@@ -466,77 +470,112 @@ export function CustomerApp() {
     })
   }
 
-  useEffect(() => {
-    loadFavoriteIds().then(setFavIds).catch(() => setFavIds([]))
-  }, [])
-
-  async function toggleFavorite(productId: string) {
-    const on = !favIds.includes(productId)
-    try {
-      await setFavorite(productId, on)
-      setFavIds(prev => (on ? [...prev, productId] : prev.filter(id => id !== productId)))
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not update favorites')
-    }
-  }
-
-  function addFavoriteToCart(item: FavoriteItem) {
-    if (item.storeId !== storeId) {
-      if (cart.length > 0 && !window.confirm('This medicine is from another store. Your cart will be emptied. Continue?')) return
-      setCart([])
-      setStoreId(item.storeId)
-    }
-    addToCart({
-      id: item.productId,
-      storeId: item.storeId,
-      name: item.name,
-      brand: item.brand,
-      strength: item.strength,
-      price: item.price,
-      unitLabel: item.unitLabel,
-      stock: item.stock,
-      rxRequired: item.rxRequired,
-    })
-    setNotice(`${item.name} added to cart`)
-  }
-
   function changeQty(id: string, delta: number) {
     setCart(prev => prev.map(l => (l.product.id === id ? { ...l, quantity: l.quantity + delta } : l)).filter(l => l.quantity > 0))
   }
 
-  async function placeOrder() {
-    if (cart.length === 0) return
-    if (deliveryType !== 'pickup' && !address.trim()) {
-      setError('Please enter a delivery address')
+  const isCardPayment = /debit card|credit card/i.test(paymentLabel)
+  const cardMethod = /credit/i.test(paymentLabel) ? 'credit_card' : 'debit_card'
+
+  function openCardPay() {
+    setCardOpen(true)
+    setCardPhase('form')
+    setCardError('')
+    setCardTxn(null)
+    setPayIdempotency(`webpay_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`)
+  }
+
+  async function simulateAndPlace() {
+    const amount = quote?.total ?? cartTotal
+    if (!cardholderName.trim() || cardNumber.replace(/\D/g, '').length < 13 || !/^\d{2}\/\d{2}$/.test(cardExpiry.trim()) || cardCvv.replace(/\D/g, '').length < 3) {
+      setCardError('Enter valid cardholder name, number, expiry (MM/YY), and CVV')
       return
     }
+    setCardPhase('processing')
+    setCardError('')
+    try {
+      const payment = await customerFetch('/payments/simulate', {
+        method: 'POST',
+        body: JSON.stringify({
+          amount,
+          method: cardMethod,
+          cardholderName: cardholderName.trim(),
+          cardNumber,
+          expiry: cardExpiry.trim(),
+          cvv: cardCvv,
+          idempotencyKey: payIdempotency,
+        }),
+      })
+      if (payment.status !== 'succeeded') {
+        setCardPhase('failed')
+        setCardError(payment.failureMessage || 'Payment failed')
+        setPayIdempotency(`webpay_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`)
+        return
+      }
+      setCardTxn({ id: payment.id, transactionId: payment.transactionId, amount: payment.amount })
+      setCardPhase('success')
+      await placeOrderWithPayment(payment.id, payment.transactionId)
+    } catch (err) {
+      setCardPhase('failed')
+      setCardError(err instanceof Error ? err.message : 'Payment could not be processed')
+      setPayIdempotency(`webpay_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`)
+    }
+  }
+
+  async function placeOrderWithPayment(paymentTransactionId?: string, transactionId?: string) {
     setError('')
     setPlacing(true)
     try {
       const result = await customerFetch('/orders', {
         method: 'POST',
         body: JSON.stringify({
-          storeId,
+          storeId: cartStoreId,
           deliveryType,
+          promoCode: promoCode.trim() || undefined,
           paymentLabel,
+          paymentStatus:
+            paymentTransactionId || !/cash on delivery|^cod$/i.test(paymentLabel)
+              ? 'paid'
+              : 'unpaid',
+          paymentTransactionId,
           addressLine: deliveryType === 'pickup' ? '' : address.trim(),
-          ...(appliedPromo ? { promoCode: appliedPromo } : {}),
+          addressId: deliveryType === 'pickup' ? undefined : addressId || undefined,
           items: cart.map(l => ({ productId: l.product.id, quantity: l.quantity })),
         }),
       })
       setCart([])
+      setCartStoreId('')
+      setPromoCode('')
       setAddress('')
-      setAppliedPromo('')
-      setPromoInput('')
-      setNotice(`Order ${result.id} placed successfully!`)
+      setAddressId('')
+      setCardOpen(false)
+      setNotice(
+        transactionId || result.transactionId
+          ? `Order ${result.id} paid · ${transactionId || result.transactionId}`
+          : `Order ${result.id} placed successfully!`,
+      )
       await loadOrders()
       setRefreshKey(k => k + 1)
       setTab('orders')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not place order')
+      if (paymentTransactionId) setCardError(err instanceof Error ? err.message : 'Order could not be confirmed after payment')
     } finally {
       setPlacing(false)
     }
+  }
+
+  async function placeOrder() {
+    if (cart.length === 0) return
+    if (deliveryType !== 'pickup' && !address.trim()) {
+      setError('Please select your location on the map and click "Confirm location"')
+      return
+    }
+    if (isCardPayment) {
+      openCardPay()
+      return
+    }
+    await placeOrderWithPayment()
   }
 
   async function cancelOrder(id: string) {
@@ -587,13 +626,11 @@ export function CustomerApp() {
       form.append('storeId', rxStoreId)
       form.append('image', rxFile)
       if (rxNote.trim()) form.append('customerNote', rxNote.trim())
-      if (rxDoctor.trim()) form.append('prescriber', rxDoctor.trim())
       if (rxText.trim()) form.append('scannedText', rxText.trim())
       const result = await rxFetch('', { method: 'POST', body: form })
       setNotice(`Prescription ${result.prescription?.number ?? ''} uploaded. The pharmacist will review it.`)
       setRxFile(null)
       setRxNote('')
-      setRxDoctor('')
       setRxText('')
       await loadRx()
     } catch (err) {
@@ -630,8 +667,78 @@ export function CustomerApp() {
     window.location.href = '/customer-login'
   }
 
+  async function runIdentify(override?: { query?: string; scannedText?: string }) {
+    if (!storeId) {
+      setIdentifyError('Choose a pharmacy first')
+      return
+    }
+    const nextQuery = (override?.query ?? scanQuery).trim()
+    const nextScan = (override?.scannedText ?? scanText).trim()
+    if (!nextScan && !nextQuery) {
+      setIdentifyError('Upload a scan image, paste extracted OCR text, or enter a medicine name')
+      return
+    }
+    setIdentifyLoading(true)
+    setIdentifyError('')
+    setIdentifyResult(null)
+    try {
+      const data = (await customerFetch('/catalog/scan/identify', {
+        method: 'POST',
+        body: JSON.stringify({
+          storeId,
+          scannedText: nextScan || undefined,
+          query: nextQuery || undefined,
+        }),
+      })) as IdentifyResult
+      setIdentifyResult(data)
+    } catch (err) {
+      setIdentifyError(err instanceof Error ? err.message : 'Could not identify medicine')
+    } finally {
+      setIdentifyLoading(false)
+    }
+  }
+
+  async function runScanUpload(file: File | null) {
+    if (!file) return
+    if (!storeId) {
+      setIdentifyError('Choose a pharmacy first')
+      return
+    }
+    setOcrLoading(true)
+    setIdentifyLoading(true)
+    setIdentifyError('')
+    setIdentifyResult(null)
+    setOcrHint('')
+    setOcrConfidence(null)
+    try {
+      const form = new FormData()
+      form.append('image', file)
+      form.append('storeId', storeId)
+      const data = (await customerFetch('/catalog/scan/analyze', {
+        method: 'POST',
+        body: form,
+      })) as IdentifyResult & {
+        ocr?: { text?: string; medicineHint?: string; confidence?: number | null }
+      }
+      const extracted = (data.ocr?.text || '').trim()
+      setScanText(extracted)
+      setOcrHint(data.ocr?.medicineHint || '')
+      setOcrConfidence(
+        typeof data.ocr?.confidence === 'number' ? data.ocr.confidence : null,
+      )
+      if (data.ocr?.medicineHint) setScanQuery(data.ocr.medicineHint)
+      setIdentifyResult(data)
+    } catch (err) {
+      setIdentifyError(err instanceof Error ? err.message : 'Could not read this image')
+      setIdentifyResult(null)
+    } finally {
+      setOcrLoading(false)
+      setIdentifyLoading(false)
+    }
+  }
+
   const tabBtn = (id: Tab, label: string) => (
-    <button onClick={() => setTab(id)} style={{ ...btn, background: tab === id ? '#1f7a4d' : '#e3e8e4', color: tab === id ? 'white' : '#222' }}>
+    <button onClick={() => setTab(id)} aria-current={tab === id ? 'page' : undefined} style={{ ...btn, background: tab === id ? '#1f7a4d' : '#e3e8e4', color: tab === id ? 'white' : '#222' }}>
       {label}
     </button>
   )
@@ -640,53 +747,81 @@ export function CustomerApp() {
   const soldLabel = (p: ProductItem) => (p.expired === true ? 'Expired' : 'Out of stock')
 
   return (
-    <main style={{ padding: 30, fontFamily: 'Arial', background: '#f5f7f5', minHeight: '100vh' }}>
+    <main className={`hera-portal${dark ? ' hera-dark' : ''}`} lang="en" style={{ padding: 30, fontFamily: 'Arial', background: '#f5f7f5', minHeight: '100vh' }}>
+      <style>{PORTAL_CSS}</style>
       <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <h1>hera. Customer Portal{user.name ? ` - ${user.name}` : ''}</h1>
-        <button onClick={logout} style={btn}>Logout</button>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button onClick={toggleDark} style={btn} aria-pressed={dark} aria-label="Toggle dark mode">{dark ? 'Light mode' : 'Dark mode'}</button>
+          <button onClick={logout} style={btn}>Logout</button>
+        </div>
       </header>
 
-      <ReminderWatcher />
-      <nav style={{ display: 'flex', gap: 10, margin: '10px 0 20px' }}>
+      <nav aria-label="Portal sections" style={{ display: 'flex', gap: 10, margin: '10px 0 20px' }}>
         {tabBtn('medicines', 'Medicines')}
+        {tabBtn('scan', 'Scan / Alternatives')}
         {tabBtn('cart', `Cart (${cartCount})`)}
         {tabBtn('orders', 'My Orders')}
         {tabBtn('prescriptions', 'Prescriptions')}
-        {tabBtn('complaints', 'Complaints')}
-        {tabBtn('favorites', `Favorites (${favIds.length})`)}
-        {tabBtn('addresses', 'Addresses')}
-        {tabBtn('reminders', 'Reminders')}
+        {tabBtn('rewards', 'Rewards')}
+        {tabBtn('health', 'Reminders & family')}
       </nav>
 
-      {loading && <p>Loading...</p>}
-      {error && <p style={{ color: 'red' }}>{error}</p>}
-      {notice && <p style={{ color: '#1f7a4d' }}>{notice}</p>}
+      {loading && <p role="status">Loading...</p>}
+      {error && <p role="alert" style={{ color: 'red' }}>{error}</p>}
+      {notice && <p role="status" style={{ color: '#1f7a4d' }}>{notice}</p>}
 
       {tab === 'medicines' && !loading && (
         <section>
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
-            <select value={storeId} onChange={e => changeStore(e.target.value)} style={{ padding: 12 }}>
-              {stores.map(s => (
-                <option key={s.id} value={s.id}>{s.name}</option>
-              ))}
-            </select>
+            <StorePicker stores={stores} value={storeId} onChange={changeStore} onDetails={() => setDetailsOpen(open => !open)} />
             <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search medicines..." style={{ flex: 1, minWidth: 220, maxWidth: 400, padding: 12 }} />
           </div>
-          {stores.length === 0 && <p>No open stores found. Admin panel mein store active aur "open" hona chahiye.</p>}
+          {detailsOpen && stores.find(item => item.id === storeId) && (
+            <StoreDetails
+              store={stores.find(item => item.id === storeId)!}
+              loadProducts={async id => (await catalogFetch(`/products?storeId=${encodeURIComponent(id)}&q=`)).products || []}
+              onClose={() => setDetailsOpen(false)}
+            />
+          )}
+          {cart.length > 0 && cartStoreId && cartStoreId !== storeId && (
+            <p style={{ background: '#fff4d6', padding: 10, borderRadius: 8 }}>
+              Your cart still belongs to {cartStoreName || 'another store'}. Adding a medicine here will replace it.
+            </p>
+          )}
+          {stores.find(item => item.id === storeId) && !storeAvailability(stores.find(item => item.id === storeId)!).open && (
+            <p style={{ color: '#b42318' }}>This store cannot take orders right now: {storeAvailability(stores.find(item => item.id === storeId)!).label}</p>
+          )}
+          {stores.length === 0 && <p>No open stores found. The store must be active and open in the admin panel.</p>}
           {products.length === 0 && stores.length > 0 && <p>No medicines found in this store.</p>}
           {products.map(p => (
-            <article key={p.id} style={{ ...card, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div>
+            <article key={p.id} style={{ ...card, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+              {productImageSrc(p.imageUrl) ? (
+                <img src={productImageSrc(p.imageUrl)} alt={`${p.name} pack`} loading="lazy" style={{ width: 84, height: 84, objectFit: 'cover', borderRadius: 10, flexShrink: 0 }} />
+              ) : (
+                <div aria-hidden="true" style={{ width: 84, height: 84, borderRadius: 10, background: '#eef2ef', color: '#777', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, flexShrink: 0 }}>No photo</div>
+              )}
+              <div style={{ flex: 1 }}>
                 <h3 style={{ margin: 0 }}>{p.name} {p.strength}</h3>
-                <p style={{ margin: '4px 0' }}>{[p.brand, p.category].filter(Boolean).join(' • ')}</p>
+                <p style={{ margin: '4px 0' }}>{[p.brand, p.genericName, p.category].filter(Boolean).join(' • ')}</p>
                 <p style={{ margin: '4px 0' }}>
                   ${Number(p.price).toFixed(2)} {p.unitLabel ? `/ ${p.unitLabel}` : ''}
                   {p.rxRequired ? ' • Prescription required' : ''}
                 </p>
               </div>
               <div style={{ display: 'flex', gap: 8 }}>
-                <button onClick={() => void toggleFavorite(p.id)} style={{ ...btn, background: '#fff', border: '1px solid #cfd6d1', color: favIds.includes(p.id) ? '#c62828' : '#555' }} title="Favorite">
-                  {favIds.includes(p.id) ? '♥ Saved' : '♡ Save'}
+                <button
+                  onClick={() => {
+                    const query = p.name
+                    const scannedText = `Medicine: ${p.name}`
+                    setScanQuery(query)
+                    setScanText(scannedText)
+                    setTab('scan')
+                    void runIdentify({ query, scannedText })
+                  }}
+                  style={btn}
+                >
+                  Alternatives
                 </button>
                 <button onClick={() => addToCart(p)} disabled={soldOut(p)} style={green}>
                   {soldOut(p) ? soldLabel(p) : 'Add to cart'}
@@ -697,13 +832,142 @@ export function CustomerApp() {
         </section>
       )}
 
+      {tab === 'scan' && !loading && (
+        <section>
+          <div style={card}>
+            <h2 style={{ marginTop: 0 }}>Medicine scan / same-formula lookup</h2>
+            <p style={{ color: '#555' }}>
+              Upload a prescription or label photo for OCR, or paste real extracted text / a medicine name.
+              Hera matches the active ingredient (generic name) and lists verified same-formula alternatives —
+              never placeholder OCR text.
+            </p>
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
+              <select value={storeId} onChange={e => changeStore(e.target.value)} style={{ padding: 12 }}>
+                {stores.map(s => (
+                  <option key={s.id} value={s.id}>{s.name}</option>
+                ))}
+              </select>
+              <input
+                value={scanQuery}
+                onChange={e => setScanQuery(e.target.value)}
+                placeholder="Medicine name (optional if OCR text is set)"
+                style={{ flex: 1, minWidth: 220, padding: 12 }}
+              />
+            </div>
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
+              <input
+                type="file"
+                accept="image/*"
+                disabled={ocrLoading || identifyLoading}
+                onChange={e => {
+                  const file = e.target.files?.[0] ?? null
+                  e.target.value = ''
+                  void runScanUpload(file)
+                }}
+              />
+              {ocrLoading ? <span style={{ color: '#555' }}>Extracting text from image…</span> : null}
+            </div>
+            <textarea
+              value={scanText}
+              onChange={e => setScanText(e.target.value)}
+              rows={5}
+              style={{ width: '100%', padding: 12, marginBottom: 12, boxSizing: 'border-box' }}
+              placeholder="OCR text appears here after upload — or paste extracted prescription text"
+            />
+            {ocrHint ? (
+              <p style={{ marginTop: 0, color: '#555', fontSize: 13 }}>
+                Medicine hint from OCR: <strong>{ocrHint}</strong>
+                {ocrConfidence != null ? ` · confidence ${ocrConfidence.toFixed(0)}%` : ''}
+              </p>
+            ) : null}
+            <button onClick={() => void runIdentify()} disabled={identifyLoading || ocrLoading} style={green}>
+              {identifyLoading && !ocrLoading ? 'Identifying…' : 'Identify & find alternatives'}
+            </button>
+            {identifyError ? <p style={{ color: 'red' }}>{identifyError}</p> : null}
+          </div>
+
+          {identifyResult ? (
+            <>
+              <article style={card}>
+                <h3 style={{ marginTop: 0 }}>Identified medicine</h3>
+                {identifyResult.identified ? (
+                  <>
+                    <p style={{ margin: '4px 0' }}>
+                      <strong>{identifyResult.identified.product.name}</strong>
+                      {' · '}
+                      ${Number(identifyResult.identified.product.price).toFixed(2)}
+                    </p>
+                    <p style={{ margin: '4px 0', color: '#555' }}>
+                      {[
+                        identifyResult.identified.formula && `Formula: ${identifyResult.identified.formula}`,
+                        identifyResult.identified.strength,
+                        identifyResult.identified.dosageForm,
+                        identifyResult.identified.product.brand,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </p>
+                    <button
+                      style={green}
+                      onClick={() => addToCart(identifyResult.identified!.product)}
+                      disabled={soldOut(identifyResult.identified.product)}
+                    >
+                      Add identified to cart
+                    </button>
+                  </>
+                ) : (
+                  <p>{identifyResult.message || 'No match found.'}</p>
+                )}
+                <p style={{ marginTop: 12, fontSize: 13, color: '#666' }}>{identifyResult.safetyNote}</p>
+              </article>
+
+              <article style={card}>
+                <h3 style={{ marginTop: 0 }}>Same formula / Alternatives</h3>
+                {identifyResult.message ? <p style={{ color: '#666' }}>{identifyResult.message}</p> : null}
+                {[...identifyResult.exactAlternatives, ...identifyResult.relatedAlternatives].length === 0 ? (
+                  <p>No alternatives listed.</p>
+                ) : (
+                  [...identifyResult.exactAlternatives, ...identifyResult.relatedAlternatives].map(p => (
+                    <div
+                      key={p.id}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        padding: '10px 0',
+                        borderTop: '1px solid #e6ebe7',
+                      }}
+                    >
+                      <div>
+                        <strong>{p.name}</strong>
+                        <p style={{ margin: '4px 0', color: '#555' }}>
+                          {[p.brand, p.genericName, p.strength, p.unitLabel, p.matchLabel].filter(Boolean).join(' · ')}
+                        </p>
+                        <p style={{ margin: 0 }}>
+                          ${Number(p.price).toFixed(2)} · {soldOut(p) ? soldLabel(p) : 'In stock'}
+                        </p>
+                      </div>
+                      <button onClick={() => addToCart(p)} disabled={soldOut(p)} style={green}>
+                        {soldOut(p) ? soldLabel(p) : 'Add'}
+                      </button>
+                    </div>
+                  ))
+                )}
+              </article>
+            </>
+          ) : null}
+        </section>
+      )}
+
       {tab === 'cart' && (
         <section>
           {cart.length === 0 && <p>Your cart is empty.</p>}
+          {cart.length > 0 && cartStoreName && <p>Ordering from <strong>{cartStoreName}</strong></p>}
           {cart.map(l => (
             <article key={l.product.id} style={{ ...card, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div>
                 <h3 style={{ margin: 0 }}>{l.product.name}</h3>
+                <p style={{ margin: '4px 0' }}>Store: {cartStoreName || '—'}</p>
                 <p style={{ margin: '4px 0' }}>${(l.product.price * l.quantity).toFixed(2)}</p>
               </div>
               <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
@@ -731,63 +995,82 @@ export function CustomerApp() {
                 <label>
                   Payment{' '}
                   <select value={paymentLabel} onChange={e => setPaymentLabel(e.target.value)}>
-                    <option>Cash on delivery</option>
-                    <option>Card</option>
-                    <option>Wallet</option>
+                    <option>Cash on Delivery</option>
+                    <option>Debit Card</option>
+                    <option>Credit Card</option>
                   </select>
                 </label>
               </p>
               {deliveryType !== 'pickup' && (
-                <>
-                <input value={address} onChange={e => setAddress(e.target.value)} placeholder="Delivery address" style={{ width: '100%', padding: 12, margin: '8px 0 4px' }} />
-                <SavedAddressPicker current={address} onPick={setAddress} />
-                <div style={{ height: 12 }} />
-                </>
+                <LocationPicker request={customerFetch} onSaved={(id, line) => { setAddressId(id); setAddress(line) }} />
               )}
               <p>
-                <input
-                  value={promoInput}
-                  onChange={e => setPromoInput(e.target.value)}
-                  placeholder="Promo code"
-                  style={{ padding: 10, marginRight: 8 }}
-                />
-                <button
-                  onClick={() => {
-                    setPromoError('')
-                    setAppliedPromo(promoInput.trim().toUpperCase())
-                  }}
-                  style={btn}
-                >
-                  Apply
-                </button>
+                <label>
+                  Promo or voucher code{' '}
+                  <input value={promoCode} onChange={e => setPromoCode(e.target.value.toUpperCase())} placeholder="Optional" style={{ padding: 8 }} />
+                </label>
               </p>
-              {promoError && <p style={{ color: 'red' }}>{promoError}</p>}
-              {appliedPromo && quote && <p style={{ color: '#1f7a4d' }}>Promo {appliedPromo} applied</p>}
+              {promoError && <p style={{ color: 'red' }} role="alert">{promoError}</p>}
               {quote ? (
                 <div>
                   <p style={{ margin: '4px 0' }}>Products: ${quote.productSubtotal.toFixed(2)}</p>
-                  {(['DELIVERY', 'SERVICE', 'BFP'] as const).map((kind) => {
-                    const items = (quote.lines ?? []).filter((line) => line.kind === kind)
-                    const name = kind === 'DELIVERY' ? 'Delivery' : kind === 'SERVICE' ? 'Service charge' : 'BFP (extra charge)'
-                    if (items.length === 0) {
-                      return kind === 'BFP' ? null : <p key={kind} style={{ margin: '4px 0' }}>{name}: ${(kind === 'DELIVERY' ? quote.deliveryCharge : quote.serviceCharge).toFixed(2)}</p>
-                    }
-                    return items.map((line, index) => (
-                      <p key={`${kind}${index}`} style={{ margin: '4px 0' }}>
-                        {name}: ${line.amount.toFixed(2)}
-                        <br /><small style={{ opacity: 0.7 }}>{line.label}{kind === 'BFP' ? ' · extra charge added by the pharmacy to your order total' : ''}</small>
-                      </p>
-                    ))
-                  })}
-                  {quote.discount > 0 && <p style={{ margin: '4px 0', color: '#1f7a4d' }}>Discount: -${quote.discount.toFixed(2)}</p>}
+                  <p style={{ margin: '4px 0' }}>Delivery: ${quote.deliveryCharge.toFixed(2)}</p>
+                  <p style={{ margin: '4px 0' }}>Service: ${quote.serviceCharge.toFixed(2)}</p>
+                  {quote.bfpCharge > 0 && <p style={{ margin: '4px 0' }}>BFP: ${quote.bfpCharge.toFixed(2)}</p>}
+                  {quote.discount > 0 && <p style={{ margin: '4px 0' }}>Discount{quote.promoCode ? ` (${quote.promoCode})` : ''}: -${quote.discount.toFixed(2)}</p>}
                   <p><strong>Total: ${quote.total.toFixed(2)}</strong></p>
                 </div>
               ) : (
                 <p><strong>Subtotal: ${cartTotal.toFixed(2)}</strong></p>
               )}
-              <button onClick={placeOrder} disabled={placing} style={green}>
-                {placing ? 'Placing order...' : 'Place Order'}
+              <button onClick={() => void placeOrder()} disabled={placing} style={green}>
+                {placing ? 'Placing order...' : isCardPayment ? 'Pay with card' : 'Place Order'}
               </button>
+            </div>
+          )}
+
+          {cardOpen && (
+            <div style={{ ...card, border: '2px solid #1f7a4d' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <h3 style={{ margin: 0 }}>Card payment · TEST MODE</h3>
+                <button type="button" style={btn} onClick={() => setCardOpen(false)}>Close</button>
+              </div>
+              <p style={{ color: '#9a6700', fontWeight: 700 }}>No real money is charged. Use test cards only.</p>
+              {cardPhase === 'form' || cardPhase === 'failed' ? (
+                <>
+                  <p><strong>Total: ${(quote?.total ?? cartTotal).toFixed(2)}</strong></p>
+                  <label style={{ display: 'block', marginTop: 8 }}>Cardholder Name
+                    <input value={cardholderName} onChange={e => setCardholderName(e.target.value)} style={{ width: '100%', padding: 10, marginTop: 4 }} />
+                  </label>
+                  <label style={{ display: 'block', marginTop: 8 }}>Card Number
+                    <input value={cardNumber} onChange={e => setCardNumber(e.target.value)} placeholder="4111 1111 1111 1111" style={{ width: '100%', padding: 10, marginTop: 4 }} />
+                  </label>
+                  <div style={{ display: 'flex', gap: 12, marginTop: 8 }}>
+                    <label style={{ flex: 1 }}>Expiry (MM/YY)
+                      <input value={cardExpiry} onChange={e => setCardExpiry(e.target.value)} placeholder="12/30" style={{ width: '100%', padding: 10, marginTop: 4 }} />
+                    </label>
+                    <label style={{ flex: 1 }}>CVV
+                      <input value={cardCvv} onChange={e => setCardCvv(e.target.value)} placeholder="123" style={{ width: '100%', padding: 10, marginTop: 4 }} />
+                    </label>
+                  </div>
+                  <p style={{ fontSize: 13, color: '#555' }}>
+                    Success: 4111111111111111 · Decline: 4000000000000002 · Expiry 12/30 · CVV 123
+                  </p>
+                  {cardError ? <p style={{ color: '#b42318' }}>{cardError}</p> : null}
+                  <button type="button" style={green} disabled={placing} onClick={() => void simulateAndPlace()}>
+                    {cardPhase === 'failed' ? 'Retry payment' : 'Pay Now'}
+                  </button>
+                </>
+              ) : null}
+              {cardPhase === 'processing' ? <p>Processing payment…</p> : null}
+              {cardPhase === 'success' ? (
+                <div>
+                  <p style={{ color: '#1f7a4d', fontWeight: 700 }}>Payment Successful</p>
+                  {cardTxn ? <p>Transaction {cardTxn.transactionId} · ${cardTxn.amount.toFixed(2)}</p> : null}
+                  {placing ? <p>Confirming order…</p> : null}
+                  {cardError ? <p style={{ color: '#b42318' }}>{cardError}</p> : null}
+                </div>
+              ) : null}
             </div>
           )}
         </section>
@@ -795,8 +1078,8 @@ export function CustomerApp() {
 
       {tab === 'orders' && !loading && (
         <section>
+          <button onClick={() => void refreshOrders()} style={btn}>Refresh orders</button>
           {orders.length === 0 && <p>You have not placed any orders yet.</p>}
-          {trackNumber && <TrackOrder number={trackNumber} onClose={() => setTrackNumber('')} />}
           {orders.map(order => (
             <article key={order.id} style={card}>
               <h3>Order #{order.id}</h3>
@@ -804,35 +1087,28 @@ export function CustomerApp() {
               <p>Items: {order.itemCount}</p>
               <p>Total: ${order.total.toFixed(2)}</p>
               <p>Status: {order.status}</p>
+              {order.status === 'out_for_delivery' && deliveryCodes[order.id] && (
+                <p style={{ padding: 10, background: '#fff4d6', borderRadius: 8 }}><strong>{deliveryCodes[order.id]}</strong></p>
+              )}
               <p>Delivery: {order.deliveryType}</p>
               <p>Payment: {order.paymentLabel}</p>
-              {(order.refundAmount ?? 0) > 0 && (
-                <p style={{ background: '#fff4e0', padding: 10, borderRadius: 8, margin: '8px 0' }}>
-                  <strong>{order.paymentStatus === 'refunded' ? 'Fully refunded' : 'Partially refunded'}: ${Number(order.refundAmount).toFixed(2)} of ${order.total.toFixed(2)}</strong>
-                  {order.refundReason ? <><br />{order.refundReason}</> : null}
-                </p>
-              )}
               <p>{new Date(order.createdAt).toLocaleString()}</p>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <button onClick={() => setTrackNumber(order.id)} style={green}>Track order</button>
-                {order.status === 'placed' && (
-                  <button onClick={() => cancelOrder(order.id)} style={btn}>Cancel order</button>
-                )}
-              </div>
+              {order.status === 'placed' && (
+                <button onClick={() => cancelOrder(order.id)} style={btn}>Cancel order</button>
+              )}{' '}
+              {order.items && order.items.length > 0 && (
+                <button onClick={() => void reorder(order)} style={btn}>Reorder</button>
+              )}{' '}
+              {order.status !== 'cancelled' && (
+                <button onClick={() => setTrackingOrder(trackingOrder === order.id ? '' : order.id)} style={btn}>
+                  {trackingOrder === order.id ? 'Hide tracking' : 'Track order'}
+                </button>
+              )}
+              {trackingOrder === order.id && <TrackingPanel orderNumber={order.id} request={customerFetch} />}
             </article>
           ))}
         </section>
       )}
-
-      {tab === 'complaints' && !loading && <ComplaintsSection orders={orders} />}
-
-      {tab === 'favorites' && !loading && (
-        <FavoritesSection onAdd={addFavoriteToCart} onChanged={() => loadFavoriteIds().then(setFavIds).catch(() => undefined)} />
-      )}
-
-      {tab === 'addresses' && !loading && <AddressesSection />}
-
-      {tab === 'reminders' && !loading && <RemindersSection />}
 
       {tab === 'prescriptions' && !loading && (
         <section>
@@ -851,12 +1127,6 @@ export function CustomerApp() {
             <p>
               <input type="file" accept="image/*" onChange={e => pickRxFile(e.target.files?.[0] ?? null)} />
             </p>
-            <input
-              value={rxDoctor}
-              onChange={e => setRxDoctor(e.target.value)}
-              placeholder="Doctor name written on the prescription"
-              style={{ width: '100%', padding: 12, margin: '4px 0 8px', boxSizing: 'border-box' }}
-            />
             <input
               value={rxNote}
               onChange={e => setRxNote(e.target.value)}
@@ -890,6 +1160,7 @@ export function CustomerApp() {
                 </p>
               )}
               <p style={{ margin: '4px 0' }}>{new Date(item.submittedAt).toLocaleString()}</p>
+              {item.quote && <QuoteCard number={item.number} quote={item.quote} request={customerFetch} onChanged={() => void loadRx()} />}
               {item.status === 'needs_clearer_photo' && (
                 <p>
                   <label>
@@ -902,6 +1173,8 @@ export function CustomerApp() {
           ))}
         </section>
       )}
+      {tab === 'rewards' && !loading && <RewardsTab request={customerFetch} />}
+      {tab === 'health' && !loading && <HealthTab request={customerFetch} />}
     </main>
   )
 }

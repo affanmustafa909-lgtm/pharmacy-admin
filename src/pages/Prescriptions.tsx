@@ -3,6 +3,7 @@ import { ExternalLink, Plus, Trash2 } from 'lucide-react'
 import { useDashboard } from '../context/DashboardContext'
 import { formatWhen, rxLabel } from '../lib/format'
 import { API_BASE, apiFetch } from '../services/http'
+import { money } from '../lib/format'
 import type { CatalogProduct, PrescriptionStatus, VerifiedRxItem } from '../types'
 
 type VerifiedLine = {
@@ -12,7 +13,23 @@ type VerifiedLine = {
 
 type StatusFilter = 'all' | PrescriptionStatus
 
+type QuoteLine = {
+  productId: string
+  quantity: string
+  substituteFor: string
+  note: string
+}
+
+const emptyQuoteLine = (): QuoteLine => ({ productId: '', quantity: '1', substituteFor: '', note: '' })
+
 const emptyLine = (): VerifiedLine => ({ productId: '', approvedQty: '1' })
+
+const QUOTE_LABELS: Record<string, string> = {
+  none: 'No quote sent',
+  sent: 'Sent — waiting for the customer',
+  accepted: 'Accepted by the customer',
+  rejected: 'Rejected by the customer',
+}
 
 const FILTERS: { id: StatusFilter; label: string }[] = [
   { id: 'pending', label: 'Pending' },
@@ -24,7 +41,7 @@ const FILTERS: { id: StatusFilter; label: string }[] = [
 ]
 
 export function PrescriptionsPage() {
-  const { snapshot, decidePrescription, activeStoreId, activeStore } = useDashboard()
+  const { snapshot, decidePrescription, activeStoreId, activeStore, notify, reload } = useDashboard()
   // Order staff can look at prescriptions but only pharmacists and managers decide on them.
   const canDecide = snapshot!.admin.deskRole !== 'ORDER_STAFF'
   const items = useMemo(
@@ -40,6 +57,9 @@ export function PrescriptionsPage() {
   const [lines, setLines] = useState<VerifiedLine[]>([emptyLine()])
   const [busy, setBusy] = useState(false)
   const [formError, setFormError] = useState('')
+  const [quoteLines, setQuoteLines] = useState<QuoteLine[]>([emptyQuoteLine()])
+  const [quoteNote, setQuoteNote] = useState('')
+  const [quoteBusy, setQuoteBusy] = useState(false)
 
   const counts = useMemo(() => {
     const map: Record<string, number> = {}
@@ -78,6 +98,17 @@ export function PrescriptionsPage() {
     setFormError('')
     setCatalogQuery('')
     setNotes('')
+    setQuoteNote('')
+    setQuoteLines(
+      current.quoteStatus === 'rejected' && current.quoteItems?.length
+        ? current.quoteItems.map((entry) => ({
+            productId: entry.productId,
+            quantity: String(entry.quantity),
+            substituteFor: entry.substituteFor ?? '',
+            note: entry.note ?? '',
+          }))
+        : [emptyQuoteLine()],
+    )
     setLines(
       current.verifiedItems?.length
         ? current.verifiedItems.map((entry) => ({
@@ -142,6 +173,67 @@ export function PrescriptionsPage() {
     if (!productId || filteredCatalog.some((entry) => entry.id === productId)) return filteredCatalog
     const picked = catalog.find((entry) => entry.id === productId)
     return picked ? [picked, ...filteredCatalog] : filteredCatalog
+  }
+
+  const quoteStatus = current?.quoteStatus || 'none'
+  // The quote can be edited until the customer has it, and again after a rejection.
+  const canQuote =
+    canDecide && Boolean(current) && (isOpenCase || current?.status === 'approved') && (quoteStatus === 'none' || quoteStatus === 'rejected')
+
+  /** Live total shown to the pharmacist. The server recalculates it from catalog prices. */
+  const quoteTotal = quoteLines.reduce((sum, line) => {
+    const product = catalog.find((entry) => entry.id === line.productId)
+    const qty = Number(line.quantity)
+    return product && Number.isInteger(qty) && qty > 0 ? sum + product.price * qty : sum
+  }, 0)
+
+  function updateQuoteLine(index: number, patch: Partial<QuoteLine>) {
+    setQuoteLines((rows) => rows.map((row, rowIndex) => (rowIndex === index ? { ...row, ...patch } : row)))
+  }
+
+  async function sendQuote() {
+    if (!current || quoteBusy || !canQuote) return
+    const chosen = quoteLines.filter((line) => line.productId)
+    if (chosen.length === 0) {
+      setFormError('Pick at least one medicine for the quote.')
+      return
+    }
+    const seen = new Set<string>()
+    for (const line of chosen) {
+      const name = catalog.find((entry) => entry.id === line.productId)?.name ?? 'This medicine'
+      const qty = Number(line.quantity)
+      if (!Number.isInteger(qty) || qty <= 0) {
+        setFormError(`${name}: quantity must be a whole number above 0.`)
+        return
+      }
+      if (seen.has(line.productId)) {
+        setFormError(`${name} is added twice. Keep one line for each medicine.`)
+        return
+      }
+      seen.add(line.productId)
+    }
+    setFormError('')
+    setQuoteBusy(true)
+    try {
+      await apiFetch(`/admin/prescription-quotes/${encodeURIComponent(current.id)}/quote`, {
+        method: 'POST',
+        body: JSON.stringify({
+          items: chosen.map((line) => ({
+            productId: line.productId,
+            quantity: Number(line.quantity),
+            substituteFor: line.substituteFor.trim(),
+            note: line.note.trim(),
+          })),
+          note: quoteNote.trim(),
+        }),
+      })
+      notify(`Quote sent to ${current.customerName}`)
+      reload()
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : 'Could not send the quote. Please try again.')
+    } finally {
+      setQuoteBusy(false)
+    }
   }
 
   function buildVerifiedItems(): VerifiedRxItem[] {
@@ -226,11 +318,11 @@ export function PrescriptionsPage() {
     <>
       <div className="page-head">
         <div>
-          <h1>Prescriptions</h1>
+          <h1>Photo Requests</h1>
           <p className="sub">
             {activeStore
-              ? `${activeStore.name}${activeStore.code ? ` (${activeStore.code})` : ''} — pick catalog products and approved qty before verifying.`
-              : 'Review uploads from the mobile app before the pharmacy dispenses them.'}
+              ? `${activeStore.name}${activeStore.code ? ` (${activeStore.code})` : ''} — open the submitted photo, link a catalog product, and reply with availability.`
+              : 'Medicine packaging and prescription uploads from the mobile app. Catalog creation stays under Medicines.'}
           </p>
         </div>
       </div>
@@ -277,12 +369,16 @@ export function PrescriptionsPage() {
         </article>
         {current ? (
           <article className="card">
-            <p className="kicker">{current.id}</p>
+            <p className="kicker">
+              {current.id} · {current.uploadType === 'medicine_packaging' ? 'Medicine packaging' : 'Prescription'}
+            </p>
             <h2>{current.medicineName || 'Awaiting verification'}</h2>
             <p className="sub">{current.customerNote || 'No patient note.'}</p>
             {imageSrc ? (
               <div className="rx-image-wrap">
-                <img src={imageSrc} alt="Prescription upload" className="rx-image" />
+                <a href={imageSrc} target="_blank" rel="noreferrer" title="Open full-size photo">
+                  <img src={imageSrc} alt="Customer photo upload" className="rx-image" />
+                </a>
                 <p className="sub">
                   <a href={imageSrc} target="_blank" rel="noreferrer">
                     <ExternalLink size={14} /> Open the original photo
@@ -290,8 +386,18 @@ export function PrescriptionsPage() {
                 </p>
               </div>
             ) : (
-              <div className="empty">No prescription image uploaded.</div>
+              <div className="empty">No photo uploaded.</div>
             )}
+            {current.detectedDetails?.name ? (
+              <div className="profile-stat">
+                <span>Detected details</span>
+                <b>
+                  {[current.detectedDetails.name, current.detectedDetails.strength, current.detectedDetails.form, current.detectedDetails.packSize]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </b>
+              </div>
+            ) : null}
             <div className="profile-stat">
               <span>Scanned text (from this same photo)</span>
               <b style={{ whiteSpace: 'pre-wrap', fontWeight: 500 }}>{current.scannedText || 'No scanned text yet.'}</b>
@@ -334,6 +440,28 @@ export function PrescriptionsPage() {
                     </b>
                   </div>
                 ))}
+              </div>
+            ) : null}
+
+            {quoteStatus !== 'none' && current.quoteItems && current.quoteItems.length > 0 ? (
+              <div className="mt">
+                <h3>Price quote</h3>
+                <p className="sub">
+                  {QUOTE_LABELS[quoteStatus] ?? quoteStatus}
+                  {current.quoteTotal != null ? ` · total ${money(current.quoteTotal)}` : ''}
+                </p>
+                {current.quoteItems.map((entry, index) => (
+                  <div className="profile-stat" key={`${entry.productId}-${index}`}>
+                    <span>
+                      {entry.name}
+                      {entry.substituteFor ? ` (substitute for ${entry.substituteFor})` : ''}
+                    </span>
+                    <b>
+                      {entry.quantity} × {money(entry.unitPrice)} = {money(entry.lineTotal)}
+                    </b>
+                  </div>
+                ))}
+                {current.quoteNote ? <p className="sub">Note: {current.quoteNote}</p> : null}
               </div>
             ) : null}
 
@@ -411,19 +539,91 @@ export function PrescriptionsPage() {
               </>
             ) : null}
 
+            {canQuote ? (
+              <div className="mt">
+                <h3>{quoteStatus === 'rejected' ? 'Send a new quote' : 'Price quote'}</h3>
+                <p className="sub">
+                  Pick the medicines and quantities. Mark a line as a substitute when it replaces the medicine written on
+                  the prescription. The customer will accept or reject the quote in the app.
+                </p>
+                {quoteLines.map((line, index) => {
+                  const product = catalog.find((entry) => entry.id === line.productId)
+                  return (
+                    <div className="fee-row" key={`quote-${index}`} style={{ alignItems: 'flex-end', flexWrap: 'wrap' }}>
+                      <label className="field" style={{ flex: 2 }}>
+                        Medicine
+                        <select value={line.productId} onChange={(event) => updateQuoteLine(index, { productId: event.target.value })}>
+                          <option value="">Select from catalog…</option>
+                          {optionsFor(line.productId).map((entry) => (
+                            <option key={entry.id} value={entry.id}>
+                              {entry.name}{entry.strength ? ` · ${entry.strength}` : ''} · {money(entry.price)} ({entry.sku})
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="field" style={{ flex: 1 }}>
+                        Qty
+                        <input inputMode="numeric" value={line.quantity} onChange={(event) => updateQuoteLine(index, { quantity: event.target.value })} />
+                      </label>
+                      <label className="field" style={{ flex: 2 }}>
+                        Substitute for (optional)
+                        <input value={line.substituteFor} onChange={(event) => updateQuoteLine(index, { substituteFor: event.target.value })} placeholder="Medicine written on the prescription" />
+                      </label>
+                      <label className="field" style={{ flex: 2 }}>
+                        Line note (optional)
+                        <input value={line.note} onChange={(event) => updateQuoteLine(index, { note: event.target.value })} />
+                      </label>
+                      <button
+                        className="btn-soft"
+                        type="button"
+                        aria-label="Remove quote line"
+                        onClick={() => setQuoteLines((rows) => rows.filter((_, rowIndex) => rowIndex !== index))}
+                        disabled={quoteLines.length === 1}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                      {product ? (
+                        <p className="sub" style={{ width: '100%' }}>
+                          {product.name} · {money(product.price)} each · stock {product.stock}
+                        </p>
+                      ) : null}
+                    </div>
+                  )
+                })}
+                <button className="btn-soft" type="button" onClick={() => setQuoteLines((rows) => [...rows, emptyQuoteLine()])}>
+                  <Plus size={14} /> Add quote line
+                </button>
+                <label className="field">
+                  <span>Note for the customer (optional)</span>
+                  <textarea rows={2} value={quoteNote} onChange={(event) => setQuoteNote(event.target.value)} />
+                </label>
+                <p className="sub">
+                  Estimated total: <b>{money(quoteTotal)}</b>
+                </p>
+                <button className="btn-dark" type="button" disabled={quoteBusy} onClick={() => void sendQuote()}>
+                  {quoteBusy ? 'Sending…' : 'Send quote to customer'}
+                </button>
+              </div>
+            ) : null}
+
             {formError ? <p style={{ color: '#d92d20' }}>{formError}</p> : null}
 
             <div className="modal-actions">
               {canDecide && isOpenCase ? (
                 <>
                   <button className="btn-soft" type="button" disabled={busy} onClick={() => void decide('rejected')}>
-                    Reject
+                    Mark unavailable
                   </button>
                   <button className="btn-soft" type="button" disabled={busy} onClick={() => void decide('needs_clearer_photo')}>
                     Request clearer photo
                   </button>
-                  <button className="btn-dark" type="button" disabled={busy} onClick={() => void decide('approved')}>
-                    {busy ? 'Saving…' : 'Verify'}
+                  <button
+                    className="btn-dark"
+                    type="button"
+                    disabled={busy || buildVerifiedItems().length === 0}
+                    onClick={() => void decide('approved')}
+                  >
+                    {busy ? 'Saving…' : 'Link product · Available'}
                   </button>
                 </>
               ) : null}

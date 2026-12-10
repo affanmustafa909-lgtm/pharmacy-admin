@@ -1,20 +1,24 @@
-/** Admin contracts. Shaped so a future API can return this snapshot to the dashboard
+﻿/** Admin contracts. Shaped so a future API can return this snapshot to the dashboard
  * and the same entities can be reconciled with the mobile app (orders, pharmacies, reminders). */
 
 export type PageId =
   | 'overview'
+  | 'operations'
+  | 'payouts'
+  | 'loyalty'
   | 'orders'
+  | 'payments'
   | 'medicines'
   | 'purchasing'
   | 'prescriptions'
   | 'customers'
   | 'pharmacies'
+  | 'riders'
   | 'team'
   | 'parallel'
   | 'reminders'
   | 'mobile'
   | 'reports'
-  | 'analytics'
   | 'audit'
   | 'messages'
   | 'settings'
@@ -25,14 +29,27 @@ export type InviteStatus = 'pending' | 'accepted' | 'revoked' | 'expired'
 
 export type StoreStatus = 'draft' | 'active' | 'paused' | 'archived'
 
-export type PaymentStatus = 'pending' | 'paid' | 'refunded' | 'failed'
+export type PaymentStatus = 'unpaid' | 'paid' | 'refunded' | 'partially_refunded' | 'pending' | 'failed'
+
+export type OrderActivity = {
+  id: string
+  label: string
+  detail: string
+  actor: string
+  createdAt: string
+}
 
 export type MobileConfig = {
   heroLight: string
   heroBold: string
   quickActions: { id: string; label: string; icon: string; href: string }[]
   deliveryOptions: { id: 'standard' | 'express'; title: string; eta: string; priceLabel: string; highlighted?: boolean }[]
-  paymentMethods: { id: string; type: 'apple_pay' | 'card' | 'other'; label: string; detail?: string }[]
+  paymentMethods: {
+    id: string
+    type: 'apple_pay' | 'card' | 'debit_card' | 'credit_card' | 'cod' | 'other'
+    label: string
+    detail?: string
+  }[]
   aiMessages: { id: string; role: 'assistant' | 'user'; text: string }[]
   tracking: {
     riderName: string
@@ -168,6 +185,9 @@ export interface AdminOrder {
   customerPhone?: string
   pharmacyId: string
   pharmacyName: string
+  riderId?: string | null
+  riderName?: string | null
+  riderPhone?: string | null
   itemSummary: string
   items?: AdminOrderItem[]
   total: number
@@ -175,16 +195,26 @@ export interface AdminOrder {
   paymentStatus?: PaymentStatus
   channel: string
   deliveryType?: string
+  deliveryDistanceKm?: number | null
   paymentLabel?: string
+  transactionId?: string | null
+  paymentMethod?: string | null
+  cardLast4?: string | null
+  cardBrand?: string | null
+  paidAt?: string | null
   addressLine?: string
-  riderId?: string | null
-  riderName?: string | null
-  riderPhone?: string | null
+  prescriptionNumber?: string
+  codExpectedAmount?: number | null
+  codCollectedAmount?: number | null
+  codCollectedAt?: string | null
+  codCollectionNote?: string
+  activities?: OrderActivity[]
   createdAt: string
   productSubtotal?: number
   deliveryCharge?: number
   serviceCharge?: number
   bfpCharge?: number
+  discount?: number
   charges?: { kind: string; label: string; amount: number; mode?: string; rate?: number; percentBase?: string | null }[]
 }
 
@@ -241,21 +271,80 @@ export interface Prescription {
   pharmacyId: string
   pharmacyName: string
   status: PrescriptionStatus
+  uploadType?: 'medicine_packaging' | 'prescription' | string
   quantity: string
   submittedAt: string
+  updatedAt?: string
   notes: string
   imageUrl?: string
+  imageReadable?: boolean
   scannedText?: string
+  detectedDetails?: {
+    name?: string
+    strength?: string
+    form?: string
+    packSize?: string
+    confidence?: number
+    unclear?: boolean
+  }
+  linkedProductId?: string | null
   verifiedItems?: VerifiedRxItem[]
+  /** Price quote sent to the customer: none | sent | accepted | rejected */
+  quoteStatus?: 'none' | 'sent' | 'accepted' | 'rejected' | string
+  quoteTotal?: number | null
+  quoteNote?: string
+  quoteItems?: {
+    productId: string
+    sku: string
+    name: string
+    strength?: string
+    quantity: number
+    unitPrice: number
+    lineTotal: number
+    substituteFor?: string
+    note?: string
+  }[]
   customerNote?: string
+  reviewer?: string
+  reviewedAt?: string | null
+  orderNumber?: string | null
+}
+
+export interface CustomerAddressSummary {
+  id: string
+  label: string
+  line: string
+  street?: string
+  subCity?: string
+  city?: string
+  state?: string
+  country?: string
+  postalCode?: string
+}
+
+export interface CustomerAddressSummary {
+  id: string
+  label: string
+  line: string
+  street?: string
+  subCity?: string
+  city?: string
+  state?: string
+  country?: string
+  postalCode?: string
 }
 
 export interface Customer {
   id: string
+  lastLogin?: string | null
   name: string
   email: string
   phone: string
   city: string
+  dateOfBirth?: string
+  gender?: string
+  allergies?: string
+  addresses?: CustomerAddressSummary[]
   orders: number
   spend: number
   status: 'active' | 'inactive'
@@ -270,6 +359,9 @@ export interface PharmacyFee {
   amount: number
   percentBase?: string | null
   deliveryType?: string | null
+  minDistanceKm?: number | null
+  maxDistanceKm?: number | null
+  perKmRate?: number | null
 }
 
 export interface PharmacyLocation {
@@ -277,8 +369,13 @@ export interface PharmacyLocation {
   code?: string
   name: string
   address: string
+  city?: string
+  country?: string
+  maxDeliveryDistanceKm?: number | null
   openUntil: string
   weeklyHours?: Record<string, { open: string; close: string } | null>
+  closedDays?: string[]
+  holidayHours?: unknown[]
   rating: number
   isOpen: boolean
   acceptingOrders?: boolean
@@ -291,6 +388,7 @@ export interface PharmacyLocation {
 }
 
 export interface Reminder {
+  customerId?: string | null
   id: string
   customerName: string
   medicine: string
@@ -340,6 +438,8 @@ export interface MessageThread {
   name: string
   online: boolean
   unread: number
+  storeId?: string | null
+  storeName?: string | null
   messages: ChatMessage[]
 }
 
