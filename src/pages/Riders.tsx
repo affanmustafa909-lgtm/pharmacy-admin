@@ -5,6 +5,7 @@ import {
   Check,
   ClipboardList,
   FileText,
+  MapPin,
   Package,
   Plus,
   RefreshCw,
@@ -14,6 +15,7 @@ import {
   X,
 } from 'lucide-react'
 import { Modal } from '../components/Modal'
+import { RiderTrackingMap } from '../components/RiderTrackingMap'
 import { useDashboard } from '../context/DashboardContext'
 import {
   BOARD_COLUMNS,
@@ -55,7 +57,7 @@ function locationFreshnessLabel(recordedAt?: string | null, lat?: number | null,
 import { fetchPrivateObjectUrl } from '../services/http'
 import type { AdminOrder } from '../types'
 
-type HubTab = 'overview' | 'riders' | 'assignments' | 'board' | 'cod' | 'exceptions'
+type HubTab = 'overview' | 'map' | 'riders' | 'assignments' | 'board' | 'cod' | 'exceptions'
 type RiderFilter = 'all' | 'pending' | 'approved' | 'rejected' | 'active' | 'inactive' | 'available'
 
 const PAGE_SIZE = 12
@@ -541,6 +543,7 @@ export function RidersPage() {
         {(
           [
             ['overview', 'Overview', LayoutIcon],
+            ['map', 'Tracking map', MapPin],
             ['riders', 'Riders', Bike],
             ['assignments', 'Assignments', Package],
             ['board', 'Delivery board', Truck],
@@ -562,17 +565,42 @@ export function RidersPage() {
       </div>
 
       {hub === 'overview' ? (
-        <OverviewSection
-          stats={stats}
-          boardGroups={boardGroups}
-          loading={loading}
-          error={error}
-          onOpenRiders={(filter) => {
-            setRiderFilter(filter)
-            setHub('riders')
+        <>
+          <OverviewSection
+            stats={stats}
+            boardGroups={boardGroups}
+            loading={loading}
+            error={error}
+            onOpenRiders={(filter) => {
+              setRiderFilter(filter)
+              setHub('riders')
+            }}
+            onOpenBoard={() => setHub('board')}
+            onRetry={() => void loadRiders()}
+          />
+          <RiderTrackingMap
+            riders={riders}
+            stores={snapshot?.pharmacies ?? []}
+            onSelectRider={(riderId) => {
+              const found = riders.find((r) => r.id === riderId)
+              if (found) void openRiderDetail(found)
+            }}
+            onRefresh={() => void loadRiders()}
+            refreshing={loading}
+          />
+        </>
+      ) : null}
+
+      {hub === 'map' ? (
+        <RiderTrackingMap
+          riders={riders}
+          stores={snapshot?.pharmacies ?? []}
+          onSelectRider={(riderId) => {
+            const found = riders.find((r) => r.id === riderId)
+            if (found) void openRiderDetail(found)
           }}
-          onOpenBoard={() => setHub('board')}
-          onRetry={() => void loadRiders()}
+          onRefresh={() => void loadRiders()}
+          refreshing={loading}
         />
       ) : null}
 

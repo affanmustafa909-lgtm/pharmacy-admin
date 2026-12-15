@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { apiFetch } from '../services/http'
+import { Printer, ScanBarcode } from 'lucide-react'
+import { BarcodeLabelModal, CameraScanButton, type PrintableLabelItem } from '../components/BarcodeTools'
 import { useDashboard } from '../context/DashboardContext'
+import { money } from '../lib/format'
+import { apiFetch } from '../services/http'
 
 type Tab =
   | 'overview'
+  | 'barcode'
   | 'pending'
   | 'duplicates'
   | 'uncertain'
@@ -78,6 +82,7 @@ const TAB_GROUPS: Array<{
     group: 'Verification Queue',
     items: [
       { id: 'overview', label: 'Overview' },
+      { id: 'barcode', label: 'Barcode & Labels' },
       { id: 'pending', label: 'Pending' },
       { id: 'duplicates', label: 'Duplicates' },
       { id: 'uncertain', label: 'Uncertain scans' },
@@ -114,8 +119,10 @@ function statusBadgeClass(value: string) {
 }
 
 export function ScannerPage() {
-  const { activeStoreId, notify } = useDashboard()
+  const { snapshot, activeStoreId, notify } = useDashboard()
   const [tab, setTab] = useState<Tab>('overview')
+  const [barcodeQuery, setBarcodeQuery] = useState('')
+  const [labelItem, setLabelItem] = useState<PrintableLabelItem | null>(null)
   const [overview, setOverview] = useState<Overview | null>(null)
   const [pending, setPending] = useState<PendingItem[]>([])
   const [pendingTotal, setPendingTotal] = useState(0)
@@ -1491,6 +1498,95 @@ export function ScannerPage() {
           {!safetyAudit.length && !loading ? <p className="empty">No safety audit events.</p> : null}
         </section>
       )}
+
+      {tab === 'barcode' ? (
+        <section className="card mt">
+          <div className="block-head" style={{ flexWrap: 'wrap', gap: 10 }}>
+            <div>
+              <h2>Barcode &amp; SKU Lookup + Printable Labels</h2>
+              <p className="sub">
+                Scan with camera or USB/Bluetooth barcode gun, verify catalog match, and print pharmacy barcode labels.
+              </p>
+            </div>
+            <CameraScanButton
+              label="Camera scan"
+              onDetected={(code) => setBarcodeQuery(code)}
+            />
+          </div>
+          <div className="toolbar mt">
+            <ScanBarcode size={16} />
+            <input
+              value={barcodeQuery}
+              onChange={(e) => setBarcodeQuery(e.target.value)}
+              placeholder="Scan barcode, SKU, or medicine name…"
+              aria-label="Barcode or SKU lookup"
+            />
+          </div>
+          {(() => {
+            const term = barcodeQuery.trim().toLowerCase()
+            const rows = (snapshot?.medicines ?? [])
+              .filter((m) => !activeStoreId || m.storeId === activeStoreId)
+              .filter((m) =>
+                !term ||
+                `${m.barcode ?? ''} ${m.sku} ${m.name} ${m.brand}`.toLowerCase().includes(term),
+              )
+              .slice(0, 24)
+            if (rows.length === 0) {
+              return <div className="empty mt">No matching medicine records for &ldquo;{barcodeQuery}&rdquo;.</div>
+            }
+            return (
+              <div className="table-wrap table-static mt">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Medicine</th>
+                      <th>Barcode</th>
+                      <th>SKU</th>
+                      <th>Stock</th>
+                      <th>Price</th>
+                      <th>Label</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((m) => (
+                      <tr key={m.id}>
+                        <td>
+                          <strong>{m.name}</strong>
+                          <div className="sub">{m.brand} · Batch {m.batch}</div>
+                        </td>
+                        <td>{m.barcode || '—'}</td>
+                        <td>{m.sku}</td>
+                        <td>{m.stock}</td>
+                        <td>{money(m.price)}</td>
+                        <td>
+                          <button
+                            type="button"
+                            className="btn-soft"
+                            onClick={() =>
+                              setLabelItem({
+                                name: m.name,
+                                sku: m.sku,
+                                barcode: m.barcode,
+                                price: m.price,
+                                batch: m.batch,
+                                expiry: m.expiry,
+                              })
+                            }
+                          >
+                            <Printer size={13} /> Print label
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )
+          })()}
+        </section>
+      ) : null}
+
+      <BarcodeLabelModal item={labelItem} onClose={() => setLabelItem(null)} />
 
       {confirmDecision ? (
         <div className="scan-confirm-overlay" role="dialog" aria-modal="true">

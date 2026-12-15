@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Download } from 'lucide-react'
 import { SalesChart } from '../components/SalesChart'
 import { useDashboard } from '../context/DashboardContext'
+import { EXPIRY_SOON_DAYS, expiryState } from '../lib/expiry-Status'
 import { formatWhen, money } from '../lib/format'
 import { apiFetch } from '../services/http'
 
@@ -66,7 +67,82 @@ export function ReportsPage() {
   const [reportError, setReportError] = useState('')
   const [reportLoading, setReportLoading] = useState(false)
   const [exporting, setExporting] = useState(false)
+  const [pnl, setPnl] = useState<{ revenue: number; cogs: number; expenses: number; netProfit: number } | null>(null)
   const chart = (data.chart[store] ?? data.chart.all).slice(-range)
+
+  useEffect(() => {
+    let cancelled = false
+    const params = new URLSearchParams()
+    if (store !== 'all') params.set('storeId', store)
+    apiFetch(`/admin/erp/accounting/statements?${params.toString()}`)
+      .then((res) => {
+        if (cancelled) return
+        const body = res as { pnl?: { revenue?: number; cogs?: number; expenses?: number; netProfit?: number } }
+        if (body?.pnl) {
+          setPnl({
+            revenue: Number(body.pnl.revenue ?? 0),
+            cogs: Number(body.pnl.cogs ?? 0),
+            expenses: Number(body.pnl.expenses ?? 0),
+            netProfit: Number(body.pnl.netProfit ?? 0),
+          })
+        } else {
+          setPnl(null)
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setPnl(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [store])
+
+  const scopedOrders = useMemo(
+    () => data.orders.filter((o) => (store === 'all' || o.pharmacyId === store) && o.status !== 'cancelled'),
+    [data.orders, store],
+  )
+
+  const channelComparison = useMemo(() => {
+    const app = scopedOrders.filter((o) => /mobile|app|online/i.test(o.channel || ''))
+    const pos = scopedOrders.filter((o) => /pos|speedy|counter/i.test(o.channel || ''))
+    const totalCount = Math.max(1, scopedOrders.length)
+    return [
+      { label: 'Customer App', count: app.length, pct: Math.round((app.length / totalCount) * 100), revenue: app.reduce((s, o) => s + o.total, 0), color: 'var(--teal)' },
+      { label: 'POS / Counter', count: pos.length, pct: Math.round((pos.length / totalCount) * 100), revenue: pos.reduce((s, o) => s + o.total, 0), color: 'var(--blue)' },
+    ]
+  }, [scopedOrders])
+
+  const topMedicines = useMemo(() => {
+    const agg = new Map<string, { name: string; qty: number; revenue: number }>()
+    for (const o of scopedOrders) {
+      for (const item of o.items ?? []) {
+        const cur = agg.get(item.name) ?? { name: item.name, qty: 0, revenue: 0 }
+        cur.qty += item.quantity
+        cur.revenue += item.lineTotal
+        agg.set(item.name, cur)
+      }
+    }
+    const list = [...agg.values()].sort((a, b) => b.qty - a.qty || b.revenue - a.revenue).slice(0, 6)
+    const maxQty = Math.max(...list.map((i) => i.qty), 1)
+    return { list, maxQty }
+  }, [scopedOrders])
+
+  const stockRisk = useMemo(() => {
+    const meds = data.medicines.filter((m) => store === 'all' || m.storeId === store)
+    const threshold = data.settings?.lowStockThreshold ?? 10
+    let outOfStock = 0
+    let lowStock = 0
+    let expiringSoon = 0
+    let expired = 0
+    for (const m of meds) {
+      if (m.stock <= 0) outOfStock += 1
+      else if (m.stock <= threshold) lowStock += 1
+      const exp = expiryState(m.expiry)
+      if (m.stock > 0 && exp === 'expired') expired += 1
+      else if (m.stock > 0 && exp === 'soon') expiringSoon += 1
+    }
+    return { total: meds.length, outOfStock, lowStock, expiringSoon, expired }
+  }, [data.medicines, data.settings?.lowStockThreshold, store])
   const categories = useMemo(() => {
     const totals = new Map<string, number>()
     data.medicines.forEach((medicine) => {
@@ -193,6 +269,77 @@ export function ReportsPage() {
               </div>
             ))}
           </div>
+        </article>
+      </section>
+
+      <section className="grid-2 mt">
+        <article className="card">
+          <h2>Channel &amp; Margin Insights</h2>
+          <p className="sub">Customer App vs POS counter sales and verified COGS margin.</p>
+          <div className="mt" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {channelComparison.map((ch) => (
+              <div key={ch.label}>
+                <div className="limit-top">
+                  <span>{ch.label}</span>
+                  <strong>{ch.count} orders ({ch.pct}%) · {money(ch.revenue)}</strong>
+                </div>
+                <div className="track">
+                  <span style={{ width: `${ch.pct}%`, background: ch.color }} />
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="mt" style={{ paddingTop: 12, borderTop: '1px solid var(--line)' }}>
+            <strong>Gross Profit &amp; COGS</strong>
+            {pnl && pnl.cogs > 0 ? (
+              <div className="report-metric-grid mt">
+                <div className="report-metric">
+                  <small>Ledger Revenue</small>
+                  <div className="metric-value">{money(pnl.revenue)}</div>
+                </div>
+                <div className="report-metric">
+                  <small>COGS</small>
+                  <div className="metric-value">{money(pnl.cogs)}</div>
+                </div>
+                <div className="report-metric">
+                  <small>Gross Profit</small>
+                  <div className="metric-value">{money(pnl.revenue - pnl.cogs)}</div>
+                  <div className="sub">
+                    Margin {pnl.revenue > 0 ? (((pnl.revenue - pnl.cogs) / pnl.revenue) * 100).toFixed(1) : '0.0'}%
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <p className="sub mt">
+                COGS data is not recorded for these orders yet (profit/margin hidden rather than treating revenue as profit).
+              </p>
+            )}
+          </div>
+        </article>
+
+        <article className="card">
+          <h2>Top-Selling Medicines &amp; Stock Risk</h2>
+          <p className="sub">
+            {stockRisk.total} SKUs · {stockRisk.outOfStock} out of stock · {stockRisk.lowStock} low stock · {stockRisk.expiringSoon} expiring ≤ {EXPIRY_SOON_DAYS}d · {stockRisk.expired} expired
+          </p>
+          {topMedicines.list.length === 0 ? (
+            <div className="empty mt">No item-level sales recorded for this store filter.</div>
+          ) : (
+            <div className="mt" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {topMedicines.list.map((m) => (
+                <div key={m.name}>
+                  <div className="limit-top">
+                    <span>{m.name}</span>
+                    <strong>{m.qty} units · {money(m.revenue)}</strong>
+                  </div>
+                  <div className="track">
+                    <span style={{ width: `${Math.max(8, Math.round((m.qty / topMedicines.maxQty) * 100))}%`, background: 'var(--teal)' }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </article>
       </section>
 

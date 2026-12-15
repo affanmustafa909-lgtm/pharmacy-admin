@@ -27,6 +27,7 @@ import {
 import { useDashboard } from '../context/DashboardContext'
 import { ALL_ECOSYSTEM_MODULES } from '../ecosystemCatalog'
 import { ERP_SIDEBAR_GROUPS, type SidebarSubItem } from '../erpNav'
+import { expiryState } from '../lib/expiry-Status'
 import { money } from '../lib/format'
 import type { PageId } from '../types'
 import { ModuleUnavailablePage } from '../pages/ModuleUnavailable'
@@ -139,6 +140,7 @@ type Panel = 'notices' | 'activity' | 'user' | 'search' | 'branches' | 'runtime'
 export function Shell() {
   const dash = useDashboard()
   const [panel, setPanel] = useState<Panel>(null)
+  const [activityFilter, setActivityFilter] = useState<'all' | 'orders' | 'inventory' | 'riders'>('all')
   const [zoomPct, setZoomPct] = useState<number>(100)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
@@ -786,14 +788,140 @@ export function Shell() {
             </motion.div>
           ) : null}
 
-          {panel === 'notices' && snapshot ? (
-            <motion.div className="popover" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
-              <div className="pop-head">
-                <strong>Alerts</strong>
-                <span>{snapshot.notices.length}</span>
-              </div>
-              {snapshot.notices.length ? (
-                snapshot.notices.map((notice) => (
+          {panel === 'notices' && snapshot ? (() => {
+            const seen = new Set<string>()
+            const dedupedNotices = snapshot.notices.filter((n) => {
+              const key = `${n.kind}|${n.title}|${n.body}`
+              if (seen.has(key)) return false
+              seen.add(key)
+              return true
+            })
+            const pendingOrders = snapshot.orders.filter((o) =>
+              ['placed', 'preparing', 'ready_for_pickup', 'out_for_delivery'].includes(o.status),
+            )
+            const unassignedDelivery = pendingOrders.filter(
+              (o) => o.deliveryType !== 'pickup' && !o.riderId,
+            )
+            const unpaidOrders = snapshot.orders.filter(
+              (o) => o.status !== 'cancelled' && o.paymentStatus !== 'paid',
+            )
+            const pendingRx = snapshot.prescriptions.filter((p) => p.status === 'pending').length
+            const threshold = snapshot.settings?.lowStockThreshold ?? 10
+            const lowStock = snapshot.medicines.filter((m) => m.stock <= threshold).length
+            const nearExpiry = snapshot.medicines.filter((m) => {
+              if (m.stock <= 0) return false
+              const st = expiryState(m.expiry)
+              return st === 'expired' || st === 'soon'
+            }).length
+
+            const liveQueues: Array<{
+              id: string
+              cat: 'orders' | 'inventory' | 'riders'
+              title: string
+              body: string
+              page: PageId
+              subId?: string
+            }> = []
+            if (pendingOrders.length > 0) {
+              liveQueues.push({
+                id: 'q-orders',
+                cat: 'orders',
+                title: `${pendingOrders.length} active order(s)`,
+                body: 'Orders in placed, preparing, ready, or out-for-delivery state.',
+                page: 'orders',
+              })
+            }
+            if (pendingRx > 0) {
+              liveQueues.push({
+                id: 'q-rx',
+                cat: 'orders',
+                title: `${pendingRx} pending prescription(s)`,
+                body: 'Photo requests awaiting pharmacist verification.',
+                page: 'prescriptions',
+              })
+            }
+            if (unassignedDelivery.length > 0) {
+              liveQueues.push({
+                id: 'q-unassigned',
+                cat: 'riders',
+                title: `${unassignedDelivery.length} unassigned delivery order(s)`,
+                body: 'Delivery orders needing rider assignment or attention.',
+                page: 'riders',
+                subId: 'rider-assignments',
+              })
+            }
+            if (unpaidOrders.length > 0) {
+              liveQueues.push({
+                id: 'q-unpaid',
+                cat: 'riders',
+                title: `${unpaidOrders.length} unpaid / COD open order(s)`,
+                body: 'Pending COD collection or payment settlement.',
+                page: 'payments',
+              })
+            }
+            if (lowStock > 0) {
+              liveQueues.push({
+                id: 'q-lowstock',
+                cat: 'inventory',
+                title: `${lowStock} low / out-of-stock SKU(s)`,
+                body: `Stock at or below threshold (${threshold} units).`,
+                page: 'medicines',
+              })
+            }
+            if (nearExpiry > 0) {
+              liveQueues.push({
+                id: 'q-expiry',
+                cat: 'inventory',
+                title: `${nearExpiry} near-expiry / expired batch(es)`,
+                body: 'Review batches expiring within 90 days.',
+                page: 'expiry-reports',
+              })
+            }
+
+            const visibleQueues = liveQueues.filter((q) => activityFilter === 'all' || q.cat === activityFilter)
+            const visibleNotices = dedupedNotices.filter((n) => {
+              if (activityFilter === 'all') return true
+              if (activityFilter === 'inventory') return n.kind === 'low_stock' || n.kind === 'expiry'
+              if (activityFilter === 'orders') return n.kind === 'customer_app_order' || n.page === 'orders' || n.page === 'prescriptions'
+              return n.page === 'riders' || n.page === 'payments'
+            })
+
+            return (
+              <motion.div className="popover" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
+                <div className="pop-head">
+                  <strong>Alerts &amp; Activity Center</strong>
+                  <span>{visibleQueues.length + visibleNotices.length}</span>
+                </div>
+                <div className="btn-row" style={{ padding: '6px 10px', flexWrap: 'wrap', gap: 4 }}>
+                  {([
+                    ['all', 'All'],
+                    ['orders', 'Orders & Rx'],
+                    ['inventory', 'Inventory'],
+                    ['riders', 'Riders & COD'],
+                  ] as const).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className={activityFilter === id ? 'chip is-on' : 'chip'}
+                      onClick={() => setActivityFilter(id)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {visibleQueues.map((q) => (
+                  <button
+                    key={q.id}
+                    type="button"
+                    className="notice"
+                    onClick={() => navigateToPage(q.page, q.subId)}
+                  >
+                    <b>{q.title}</b>
+                    <span>{q.body}</span>
+                    <em>Live queue · Open module</em>
+                  </button>
+                ))}
+                {visibleNotices.map((notice) => (
                   <button
                     key={notice.id}
                     type="button"
@@ -804,12 +932,13 @@ export function Shell() {
                     <span>{notice.body}</span>
                     <em><Clock size={12} /> {notice.at}</em>
                   </button>
-                ))
-              ) : (
-                <div className="empty">No alerts right now.</div>
-              )}
-            </motion.div>
-          ) : null}
+                ))}
+                {visibleQueues.length === 0 && visibleNotices.length === 0 ? (
+                  <div className="empty">No alerts right now.</div>
+                ) : null}
+              </motion.div>
+            )
+          })() : null}
 
           {panel === 'activity' && snapshot ? (
             <motion.div className="popover" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>

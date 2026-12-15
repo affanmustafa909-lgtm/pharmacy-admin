@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Printer, ScanBarcode, ShoppingBag, Trash2 } from 'lucide-react'
+import { CameraScanButton } from '../components/BarcodeTools'
 import { useDashboard } from '../context/DashboardContext'
 import { money } from '../lib/format'
 import { apiFetch } from '../services/http'
@@ -131,8 +132,8 @@ export function POSBillingPage() {
     })
   }
 
-  async function lookupBarcode() {
-    const code = barcode.trim()
+  async function lookupBarcode(overrideCode?: string) {
+    const code = (overrideCode ?? barcode).trim()
     if (!code) return
     if (!effectiveStoreId) {
       notify('Select a pharmacy branch first')
@@ -268,6 +269,12 @@ export function POSBillingPage() {
             <button type="button" className="primary" onClick={() => void lookupBarcode()} disabled={lookingUp}>
               {lookingUp ? 'Checking…' : 'Add by Code'}
             </button>
+            <CameraScanButton
+              onDetected={(code) => {
+                setBarcode(code)
+                void lookupBarcode(code)
+              }}
+            />
           </div>
 
           <div className="toolbar">

@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { ScanBarcode } from 'lucide-react'
+import { CameraScanButton } from '../components/BarcodeTools'
 import { Modal } from '../components/Modal'
 import { useDashboard } from '../context/DashboardContext'
 import { money } from '../lib/format'
@@ -232,6 +234,7 @@ interface LineForm {
 const emptyLine = (): LineForm => ({ sku: '', batchNumber: '', expiry: '', quantity: '', unitCost: '' })
 
 function PurchasesTab({ storeId, notify }: TabProps) {
+  const { snapshot } = useDashboard()
   const [rows, setRows] = useState<PurchaseRow[]>([])
   const [suppliers, setSuppliers] = useState<Supplier[]>([])
   const [loading, setLoading] = useState(false)
@@ -465,6 +468,61 @@ function PurchasesTab({ storeId, notify }: TabProps) {
         <label className="field">Note (optional)
           <input value={note} onChange={(event) => setNote(event.target.value)} />
         </label>
+        <div className="field">
+          <span>Scan barcode or SKU (auto-fills line)</span>
+          <div className="inline-actions">
+            <ScanBarcode size={15} />
+            <input
+              placeholder="Scan barcode / SKU and press Enter"
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter') return
+                event.preventDefault()
+                const q = event.currentTarget.value.trim().toLowerCase()
+                if (!q) return
+                const match = (snapshot?.medicines ?? []).find(
+                  (m) =>
+                    (m.barcode ?? '').toLowerCase() === q ||
+                    m.sku.toLowerCase() === q,
+                )
+                if (!match) {
+                  notify(`No product found for code "${event.currentTarget.value.trim()}"`)
+                  return
+                }
+                setLines((current) => {
+                  const emptyIdx = current.findIndex((l) => !l.sku.trim())
+                  if (emptyIdx >= 0) {
+                    return current.map((l, idx) => (idx === emptyIdx ? { ...l, sku: match.sku, batchNumber: l.batchNumber || match.batch } : l))
+                  }
+                  return [...current, { ...emptyLine(), sku: match.sku, batchNumber: match.batch }]
+                })
+                notify(`Added ${match.name} (${match.sku})`)
+                event.currentTarget.value = ''
+              }}
+              style={{ flex: 1 }}
+            />
+            <CameraScanButton
+              label="Scan"
+              onDetected={(code) => {
+                const q = code.trim().toLowerCase()
+                const match = (snapshot?.medicines ?? []).find(
+                  (m) => (m.barcode ?? '').toLowerCase() === q || m.sku.toLowerCase() === q,
+                )
+                if (!match) {
+                  notify(`No product found for code "${code}"`)
+                  return
+                }
+                setLines((current) => {
+                  const emptyIdx = current.findIndex((l) => !l.sku.trim())
+                  if (emptyIdx >= 0) {
+                    return current.map((l, idx) => (idx === emptyIdx ? { ...l, sku: match.sku, batchNumber: l.batchNumber || match.batch } : l))
+                  }
+                  return [...current, { ...emptyLine(), sku: match.sku, batchNumber: match.batch }]
+                })
+                notify(`Added ${match.name} (${match.sku})`)
+              }}
+            />
+          </div>
+        </div>
 
         {lines.map((line, index) => (
           <div key={index} className="card" style={{ marginBottom: 10 }}>
