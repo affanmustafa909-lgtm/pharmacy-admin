@@ -1,4 +1,6 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import L from 'leaflet'
+import 'leaflet/dist/leaflet.css'
 import { LocateFixed, MapPin, Navigation, RefreshCw, ZoomIn, ZoomOut } from 'lucide-react'
 import { formatWhen } from '../lib/format'
 import type { AdminRider } from '../services/ridersApi'
@@ -22,6 +24,14 @@ function gpsFreshness(recordedAt?: string | null, lat?: number | null, lng?: num
   return { label: 'Fresh', tone: 'on' as const }
 }
 
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+}
+
 export function RiderTrackingMap({
   riders,
   stores,
@@ -30,17 +40,29 @@ export function RiderTrackingMap({
   refreshing,
 }: RiderTrackingMapProps) {
   const [filter, setFilter] = useState<MapFilter>('all')
-  const [zoom, setZoom] = useState(1)
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [tileWarning, setTileWarning] = useState(false)
+
+  const mapContainerRef = useRef<HTMLDivElement | null>(null)
+  const mapRef = useRef<L.Map | null>(null)
+  const layerGroupRef = useRef<L.LayerGroup | null>(null)
+  const fittedOnceRef = useRef(false)
 
   const storesWithCoords = useMemo(
-    () => stores.filter((s) => s.mapLat != null && s.mapLng != null && Number.isFinite(s.mapLat) && Number.isFinite(s.mapLng)),
+    () =>
+      stores.filter(
+        (s) =>
+          s.mapLat != null &&
+          s.mapLng != null &&
+          Number.isFinite(s.mapLat) &&
+          Number.isFinite(s.mapLng),
+      ),
     [stores],
   )
 
   const filteredRiders = useMemo(() => {
     return riders.filter((r) => {
-      const hasGps = r.lastLat != null && r.lastLng != null
+      const hasGps = r.lastLat != null && r.lastLng != null && Number.isFinite(r.lastLat) && Number.isFinite(r.lastLng)
       if (filter === 'with_gps') return hasGps
       if (filter === 'available') return r.active && r.approvalStatus === 'approved'
       if (filter === 'delivering') return Boolean(r.currentOrderNumber)
@@ -50,57 +72,28 @@ export function RiderTrackingMap({
   }, [filter, riders])
 
   const ridersWithGps = useMemo(
-    () => filteredRiders.filter((r) => r.lastLat != null && r.lastLng != null),
+    () =>
+      filteredRiders.filter(
+        (r) =>
+          r.lastLat != null &&
+          r.lastLng != null &&
+          Number.isFinite(r.lastLat) &&
+          Number.isFinite(r.lastLng),
+      ),
     [filteredRiders],
   )
+
   const ridersWithoutGps = useMemo(
-    () => filteredRiders.filter((r) => r.lastLat == null || r.lastLng == null),
+    () =>
+      filteredRiders.filter(
+        (r) =>
+          r.lastLat == null ||
+          r.lastLng == null ||
+          !Number.isFinite(r.lastLat) ||
+          !Number.isFinite(r.lastLng),
+      ),
     [filteredRiders],
   )
-
-  const bounds = useMemo(() => {
-    const lats: number[] = []
-    const lngs: number[] = []
-    storesWithCoords.forEach((s) => {
-      if (s.mapLat != null && s.mapLng != null) {
-        lats.push(s.mapLat)
-        lngs.push(s.mapLng)
-      }
-    })
-    ridersWithGps.forEach((r) => {
-      if (r.lastLat != null && r.lastLng != null) {
-        lats.push(r.lastLat)
-        lngs.push(r.lastLng)
-      }
-    })
-    if (lats.length === 0 || lngs.length === 0) return null
-    const minLat = Math.min(...lats)
-    const maxLat = Math.max(...lats)
-    const minLng = Math.min(...lngs)
-    const maxLng = Math.max(...lngs)
-    const latSpan = Math.max(0.02, maxLat - minLat)
-    const lngSpan = Math.max(0.02, maxLng - minLng)
-    const padLat = latSpan * 0.18
-    const padLng = lngSpan * 0.18
-    return {
-      minLat: minLat - padLat,
-      maxLat: maxLat + padLat,
-      minLng: minLng - padLng,
-      maxLng: maxLng + padLng,
-    }
-  }, [ridersWithGps, storesWithCoords])
-
-  const W = 680
-  const H = 340
-
-  const project = (lat: number, lng: number) => {
-    if (!bounds) return { x: W / 2, y: H / 2 }
-    const cx = ((lng - bounds.minLng) / Math.max(0.0001, bounds.maxLng - bounds.minLng)) * (W - 72) + 36
-    const cy = H - 32 - ((lat - bounds.minLat) / Math.max(0.0001, bounds.maxLat - bounds.minLat)) * (H - 64)
-    const zx = W / 2 + (cx - W / 2) * zoom
-    const zy = H / 2 + (cy - H / 2) * zoom
-    return { x: zx, y: zy }
-  }
 
   const selectedRider =
     riders.find((r) => r.id === selectedId) ??
@@ -108,24 +101,185 @@ export function RiderTrackingMap({
     filteredRiders[0] ??
     null
 
+  const fitAllMarkers = useCallback(() => {
+    const map = mapRef.current
+    if (!map) return
+    const pts: L.LatLngExpression[] = []
+    storesWithCoords.forEach((s) => {
+      if (s.mapLat != null && s.mapLng != null) pts.push([s.mapLat, s.mapLng])
+    })
+    ridersWithGps.forEach((r) => {
+      if (r.lastLat != null && r.lastLng != null) pts.push([r.lastLat, r.lastLng])
+    })
+    if (pts.length === 1) {
+      map.setView(pts[0], 13, { animate: true })
+    } else if (pts.length > 1) {
+      map.fitBounds(L.latLngBounds(pts), { padding: [36, 36], maxZoom: 15, animate: true })
+    } else {
+      map.setView([24.8607, 67.0011], 11)
+    }
+  }, [ridersWithGps, storesWithCoords])
+
+  // Initialize Leaflet map once
+  useEffect(() => {
+    const el = mapContainerRef.current
+    if (!el || mapRef.current) return
+
+    const map = L.map(el, {
+      center: [24.8607, 67.0011],
+      zoom: 11,
+      zoomControl: false,
+      attributionControl: true,
+    })
+
+    const tiles = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; OpenStreetMap contributors',
+      maxZoom: 19,
+    })
+
+    let errorCount = 0
+    tiles.on('tileerror', () => {
+      errorCount += 1
+      if (errorCount >= 3) setTileWarning(true)
+    })
+    tiles.on('tileload', () => {
+      errorCount = 0
+      setTileWarning(false)
+    })
+
+    tiles.addTo(map)
+    const group = L.layerGroup().addTo(map)
+
+    mapRef.current = map
+    layerGroupRef.current = group
+
+    const resizeTimer = window.setTimeout(() => {
+      map.invalidateSize()
+    }, 120)
+
+    return () => {
+      window.clearTimeout(resizeTimer)
+      map.remove()
+      mapRef.current = null
+      layerGroupRef.current = null
+      fittedOnceRef.current = false
+    }
+  }, [])
+
+  // Render real store & rider markers onto Leaflet layerGroup
+  useEffect(() => {
+    const map = mapRef.current
+    const group = layerGroupRef.current
+    if (!map || !group) return
+
+    group.clearLayers()
+
+    // Dotted route lines from primary store to rider live GPS
+    ridersWithGps.forEach((rider) => {
+      const store = storesWithCoords.find((s) => s.id === rider.storeId)
+      if (!store || store.mapLat == null || store.mapLng == null || rider.lastLat == null || rider.lastLng == null) {
+        return
+      }
+      L.polyline(
+        [
+          [store.mapLat, store.mapLng],
+          [rider.lastLat, rider.lastLng],
+        ],
+        {
+          color: '#0f766e',
+          weight: selectedRider?.id === rider.id ? 2.5 : 1.5,
+          dashArray: '5 5',
+          opacity: selectedRider?.id === rider.id ? 0.9 : 0.45,
+        },
+      ).addTo(group)
+    })
+
+    // Store pins
+    storesWithCoords.forEach((store) => {
+      if (store.mapLat == null || store.mapLng == null) return
+      const icon = L.divIcon({
+        className: 'hera-map-store-pin',
+        html: `<span>${escapeHtml(store.code || 'ST')}</span>`,
+        iconSize: [34, 22],
+        iconAnchor: [17, 11],
+      })
+      const marker = L.marker([store.mapLat, store.mapLng], { icon })
+      marker.bindPopup(
+        `<strong>${escapeHtml(store.name)}</strong><br/>${escapeHtml(store.city || store.address || '')}<br/><small>${store.mapLat.toFixed(5)}, ${store.mapLng.toFixed(5)}</small>`,
+      )
+      marker.addTo(group)
+    })
+
+    // Rider GPS pins
+    ridersWithGps.forEach((rider) => {
+      if (rider.lastLat == null || rider.lastLng == null) return
+      const gps = gpsFreshness(rider.lastLocationAt, rider.lastLat, rider.lastLng)
+      const toneClass = gps.tone === 'on' ? 'fresh' : gps.tone === 'warn' ? 'stale' : 'off'
+      const isSelected = selectedRider?.id === rider.id
+      const deliveringClass = rider.currentOrderNumber ? 'is-delivering' : ''
+      const selectedClass = isSelected ? 'is-selected' : ''
+      const firstName = rider.name.split(' ')[0] || rider.name
+
+      const icon = L.divIcon({
+        className: `hera-map-rider-pin ${toneClass} ${deliveringClass} ${selectedClass}`,
+        html: `<div class="hera-pin-dot"></div><span class="hera-pin-lbl">${escapeHtml(firstName)}</span>`,
+        iconSize: [24, 24],
+        iconAnchor: [12, 12],
+      })
+
+      const marker = L.marker([rider.lastLat, rider.lastLng], { icon })
+      marker.on('click', () => {
+        setSelectedId(rider.id)
+      })
+      marker.bindPopup(
+        `<strong>${escapeHtml(rider.name)}</strong> (${escapeHtml(gps.label)})<br/>` +
+          `${rider.currentOrderNumber ? `Order: ${escapeHtml(rider.currentOrderNumber)} (${escapeHtml(rider.currentOrderStatus || '')})<br/>` : 'No active order<br/>'}` +
+          `<small>${rider.lastLat.toFixed(5)}, ${rider.lastLng.toFixed(5)}</small>`,
+      )
+      marker.addTo(group)
+    })
+
+    if (!fittedOnceRef.current && (storesWithCoords.length > 0 || ridersWithGps.length > 0)) {
+      fittedOnceRef.current = true
+      fitAllMarkers()
+    }
+  }, [fitAllMarkers, ridersWithGps, selectedRider?.id, storesWithCoords])
+
   return (
     <div className="card" style={{ marginTop: 16 }}>
       <div className="block-head" style={{ flexWrap: 'wrap', gap: 10 }}>
         <div>
           <h3 style={{ margin: 0 }}>Live rider tracking map</h3>
           <p className="sub" style={{ margin: '4px 0 0' }}>
-            Real GPS coordinates (`lastLat`, `lastLng`, `lastLocationAt`) and verified pharmacy pins. No synthetic locations.
+            OpenStreetMap Pakistan view using stored store coordinates and rider GPS (`lastLat`, `lastLng`, `lastLocationAt`).
           </p>
         </div>
         <div className="btn-row" style={{ flexWrap: 'wrap', gap: 6 }}>
-          <button type="button" className="btn-soft" onClick={() => setZoom((z) => Math.min(2.4, Number((z + 0.3).toFixed(1))))} title="Zoom in">
+          <button
+            type="button"
+            className="btn-soft"
+            onClick={() => mapRef.current?.zoomIn()}
+            title="Zoom in"
+            aria-label="Zoom in"
+          >
             <ZoomIn size={14} />
           </button>
-          <button type="button" className="btn-soft" onClick={() => setZoom((z) => Math.max(0.8, Number((z - 0.3).toFixed(1))))} title="Zoom out">
+          <button
+            type="button"
+            className="btn-soft"
+            onClick={() => mapRef.current?.zoomOut()}
+            title="Zoom out"
+            aria-label="Zoom out"
+          >
             <ZoomOut size={14} />
           </button>
-          <button type="button" className="btn-soft" onClick={() => setZoom(1)} title="Reset view">
-            <LocateFixed size={14} /> Reset
+          <button
+            type="button"
+            className="btn-soft"
+            onClick={fitAllMarkers}
+            title="Fit to markers"
+          >
+            <LocateFixed size={14} /> Fit markers
           </button>
           {onRefresh ? (
             <button type="button" className="btn-soft" onClick={onRefresh} disabled={refreshing}>
@@ -156,90 +310,19 @@ export function RiderTrackingMap({
 
       <div className="rider-map-grid mt">
         <div className="rider-map-canvas-wrap">
-          {!bounds ? (
-            <div className="empty" style={{ padding: 36 }}>
-              No store or rider GPS coordinates recorded yet.
+          {tileWarning ? (
+            <div className="sub" style={{ marginBottom: 8, color: '#d97706' }}>
+              Map tiles could not be loaded (network/OSM unreachable). GPS markers and coordinates remain active.
             </div>
-          ) : (
-            <svg className="rider-map-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Live rider GPS map">
-              {/* Coordinate grid */}
-              {[0.2, 0.4, 0.6, 0.8].map((step) => (
-                <g key={step}>
-                  <line x1="0" x2={W} y1={H * step} y2={H * step} stroke="var(--line)" strokeDasharray="3 4" />
-                  <line y1="0" y2={H} x1={W * step} x2={W * step} stroke="var(--line)" strokeDasharray="3 4" />
-                </g>
-              ))}
-
-              {/* Route lines from primary store to rider live GPS */}
-              {ridersWithGps.map((rider) => {
-                const store = storesWithCoords.find((s) => s.id === rider.storeId)
-                if (!store || store.mapLat == null || store.mapLng == null || rider.lastLat == null || rider.lastLng == null) {
-                  return null
-                }
-                const a = project(store.mapLat, store.mapLng)
-                const b = project(rider.lastLat, rider.lastLng)
-                return (
-                  <line
-                    key={`route-${rider.id}`}
-                    x1={a.x}
-                    y1={a.y}
-                    x2={b.x}
-                    y2={b.y}
-                    stroke="var(--teal)"
-                    strokeWidth="1.6"
-                    strokeDasharray="4 4"
-                    opacity={selectedRider?.id === rider.id ? 0.95 : 0.45}
-                  />
-                )
-              })}
-
-              {/* Store pins */}
-              {storesWithCoords.map((store) => {
-                if (store.mapLat == null || store.mapLng == null) return null
-                const pt = project(store.mapLat, store.mapLng)
-                return (
-                  <g key={`store-${store.id}`} transform={`translate(${pt.x}, ${pt.y})`}>
-                    <rect x="-15" y="-11" width="30" height="22" rx="6" fill="var(--card)" stroke="var(--blue)" strokeWidth="1.8" />
-                    <text x="0" y="3" textAnchor="middle" fontSize="9.5" fontWeight="700" fill="var(--blue)">
-                      {store.code}
-                    </text>
-                  </g>
-                )
-              })}
-
-              {/* Rider GPS pins */}
-              {ridersWithGps.map((rider) => {
-                if (rider.lastLat == null || rider.lastLng == null) return null
-                const pt = project(rider.lastLat, rider.lastLng)
-                const gps = gpsFreshness(rider.lastLocationAt, rider.lastLat, rider.lastLng)
-                const fill = gps.tone === 'on' ? '#0f766e' : gps.tone === 'warn' ? '#d97706' : '#64748b'
-                const isSelected = selectedRider?.id === rider.id
-                return (
-                  <g
-                    key={`rider-${rider.id}`}
-                    transform={`translate(${pt.x}, ${pt.y})`}
-                    style={{ cursor: 'pointer' }}
-                    onClick={() => setSelectedId(rider.id)}
-                  >
-                    {rider.currentOrderNumber ? (
-                      <circle r={isSelected ? 15 : 12} fill="none" stroke={fill} strokeWidth="1.8" opacity="0.45" />
-                    ) : null}
-                    <circle
-                      r={isSelected ? 9 : 7}
-                      fill={fill}
-                      stroke="#ffffff"
-                      strokeWidth="2"
-                    />
-                    <text x="0" y="-13" textAnchor="middle" fontSize="10" fontWeight="600" fill="var(--ink)">
-                      {rider.name.split(' ')[0]}
-                    </text>
-                  </g>
-                )
-              })}
-            </svg>
-          )}
+          ) : null}
+          <div
+            ref={mapContainerRef}
+            className="rider-leaflet-container"
+            role="region"
+            aria-label="Interactive OpenStreetMap rider tracking map"
+          />
           <div className="rider-map-legend">
-            <span><i style={{ background: 'var(--blue)' }} /> Store pin</span>
+            <span><i style={{ background: 'var(--blue)' }} /> Store pin ({storesWithCoords.length})</span>
             <span><i style={{ background: '#0f766e' }} /> Fresh GPS (≤ 2m)</span>
             <span><i style={{ background: '#d97706' }} /> Stale GPS (&gt; 2m)</span>
             <span><i style={{ background: 'var(--muted)' }} /> {ridersWithoutGps.length} riders without GPS</span>
@@ -293,6 +376,15 @@ export function RiderTrackingMap({
               ) : null}
 
               <div className="btn-row mt">
+                {selectedRider.lastLat != null && selectedRider.lastLng != null ? (
+                  <button
+                    type="button"
+                    className="btn-soft"
+                    onClick={() => mapRef.current?.setView([selectedRider.lastLat!, selectedRider.lastLng!], 15, { animate: true })}
+                  >
+                    <LocateFixed size={13} /> Center on rider
+                  </button>
+                ) : null}
                 <button type="button" className="btn-dark" onClick={() => onSelectRider(selectedRider.id)}>
                   <Navigation size={13} /> Open rider details
                 </button>
