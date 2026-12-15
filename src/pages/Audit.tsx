@@ -26,7 +26,6 @@ const ACTION_PREFIXES = [
   { value: 'reviews.', label: 'Reviews (reviews.*)' },
   { value: 'scanner.', label: 'Scanner (scanner.*)' },
   { value: 'team.', label: 'Team (team.*)' },
-  { value: 'backup.', label: 'Backup (backup.*)' },
 ]
 
 export function AuditPage() {

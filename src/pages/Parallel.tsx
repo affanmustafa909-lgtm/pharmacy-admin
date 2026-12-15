@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useDashboard } from '../context/DashboardContext'
 import { apiFetch } from '../services/http'
-import { money } from '../lib/format'
+import { money, orderLabel } from '../lib/format'
 
 type PosProduct = {
   id: string
@@ -268,7 +268,7 @@ export function ParallelPage() {
                 <li key={order.id}>
                   <strong>{order.id}</strong> · {order.customerName || 'Customer'}
                   <div className="sub">
-                    {order.channel || 'Mobile app'} · {order.status} · {money(order.total)} · {order.itemSummary}
+                    {order.channel || 'Mobile app'} · {orderLabel(order.status)} · {money(order.total)} · {order.itemSummary}
                   </div>
                 </li>
               ))}

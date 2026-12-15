@@ -25,7 +25,7 @@ import {
   statusBadgeClass,
   type DeliveryBoardColumn,
 } from '../lib/deliveryOps'
-import { formatWhen, money } from '../lib/format'
+import { formatWhen, money, orderLabel } from '../lib/format'
 import { hashQuery } from '../nav'
 import {
   approveAdminRider,
@@ -1226,7 +1226,7 @@ function AssignmentsSection({
                   </td>
                   <td>{order.riderName || 'Unassigned'}</td>
                   <td>
-                    <span className={statusBadgeClass(order.status)}>{order.status}</span>
+                    <span className={statusBadgeClass(order.status)}>{orderLabel(order.status)}</span>
                   </td>
                   <td>
                     {canAssignOrReassignRider(order) ? (
@@ -1308,7 +1308,7 @@ function BoardSection({
                     <div className="sub">
                       {order.customerName} · {order.pharmacyName}
                     </div>
-                    <div className="sub">{order.riderName || 'No rider'} · {order.status}</div>
+                    <div className="sub">{order.riderName || 'No rider'} · {orderLabel(order.status)}</div>
                     {canAssignOrReassignRider(order) ? (
                       <button
                         className="btn-soft"
@@ -1611,7 +1611,7 @@ function CodSection({
                   <tr key={order.id}>
                     <td>
                       <strong>{order.id}</strong>
-                      <div className="sub">{order.status}</div>
+                      <div className="sub">{orderLabel(order.status)}</div>
                     </td>
                     <td>{money(expected)}</td>
                     <td>{collectedOk ? money(collected!) : '—'}</td>
@@ -1835,7 +1835,7 @@ function RiderDetailBody({
                 {orders.slice(0, 20).map((order) => (
                   <tr key={order.number}>
                     <td>{order.number}</td>
-                    <td>{order.status}</td>
+                    <td>{orderLabel(order.status)}</td>
                     <td>{order.customerName}</td>
                     <td>{money(order.total)}</td>
                     <td>{formatWhen(order.createdAt)}</td>

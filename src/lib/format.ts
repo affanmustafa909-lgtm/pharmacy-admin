@@ -51,8 +51,8 @@ export function greeting(firstName: string) {
   return `${part}, ${firstName}`
 }
 
-export function orderLabel(status: OrderStatus) {
-  const labels: Record<OrderStatus, string> = {
+export function orderLabel(status: OrderStatus | string) {
+  const labels: Record<string, string> = {
     placed: 'Placed',
     preparing: 'Preparing',
     ready_for_pickup: 'Ready for pickup',

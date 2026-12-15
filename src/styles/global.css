@@ -3199,3 +3199,77 @@ hr.sep { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
   }
 }
 
+/* Functional Audit Polish: Modal opacity, mobile overflow containment, Pharmacies fit, Search widths */
+.modal-backdrop {
+  z-index: 200;
+  background: rgba(15, 23, 42, 0.48);
+}
+.modal, .palette {
+  background: #ffffff;
+  position: relative;
+  z-index: 201;
+  border: 1px solid var(--line, #e6e8ee);
+}
+:root[data-theme='dark'] .modal,
+:root[data-theme='dark'] .palette {
+  background: #1b1d24;
+}
+
+.erp-workspace,
+.erp-main,
+.erp-main > *,
+.erp-main .card,
+.erp-main .panel,
+.erp-main .page-stack {
+  min-width: 0;
+  max-width: 100%;
+}
+.erp-main {
+  overflow-x: hidden;
+}
+.erp-main .table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.erp-head-emblem,
+.erp-pill-soft {
+  flex-shrink: 0;
+}
+.erp-topbar-left {
+  gap: 10px;
+}
+
+.erp-main .pharmacy-table th {
+  white-space: nowrap;
+}
+.erp-main .pharmacy-table table {
+  min-width: 0 !important;
+  width: 100%;
+}
+
+.search input {
+  width: min(270px, 60vw);
+}
+.toolbar input:not([type='checkbox']):not([type='radio']) {
+  flex: 2 1 260px;
+  min-width: 220px;
+}
+.btn-row .field input[type='search'] {
+  min-width: 260px;
+}
+
+@media (max-width: 760px) {
+  .search input,
+  .toolbar input:not([type='checkbox']):not([type='radio']),
+  .page-toolbar input,
+  .page-toolbar select,
+  .btn-row .field input[type='search'] {
+    min-width: 0 !important;
+    width: 100%;
+    max-width: 100%;
+  }
+}
+
