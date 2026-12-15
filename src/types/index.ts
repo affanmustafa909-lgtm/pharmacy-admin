@@ -18,7 +18,58 @@ export type PageId =
   | 'reports'
   | 'audit'
   | 'messages'
+  | 'scanner'
+  | 'reviews'
   | 'settings'
+  | 'pos'
+  | 'companies'
+  | 'expiry-reports'
+  | 'controlled'
+  | 'printing'
+  | 'sales-returns'
+  | 'rack-shelf-bin'
+  | 'shifts'
+  | 'khata'
+  | 'accounting-hub'
+  | 'chart-of-accounts'
+  | 'cash'
+  | 'bank'
+  | 'receivables'
+  | 'payables'
+  | 'expenses'
+  | 'journal-vouchers'
+  | 'pl-tb-bs'
+  | 'doctor-crm'
+  | 'tax-reports'
+
+export type ProductReviewStatus = 'pending' | 'approved' | 'rejected'
+
+export interface AdminProductReview {
+  id: string
+  orderId: string
+  orderNumber: string
+  orderStatus: string
+  orderItemId: string
+  productId: string | null
+  productName: string
+  productImageUrl: string
+  productStrength: string
+  productUnitLabel: string
+  storeId: string
+  storeName: string
+  customerId: string
+  customerName: string
+  customerEmail: string
+  rating: number
+  comment: string
+  photos: string[]
+  status: ProductReviewStatus
+  moderationNotes: string
+  moderatedBy: string | null
+  moderatedAt: string | null
+  createdAt: string
+  updatedAt: string
+}
 
 export type DeskRole = 'OWNER' | 'STORE_MANAGER' | 'PHARMACIST' | 'ORDER_STAFF'
 
@@ -112,6 +163,8 @@ export interface TeamMember {
   deskRole: DeskRole
   canChangePrice: boolean
   canRefund: boolean
+  canVerifyMedicines?: boolean
+  canModerateProductReviews?: boolean
   createdAt: string
 }
 
@@ -122,6 +175,8 @@ export interface StaffInvite {
   status: InviteStatus
   canChangePrice: boolean
   canRefund: boolean
+  canVerifyMedicines?: boolean
+  canModerateProductReviews?: boolean
   createdAt: string
   acceptedAt?: string
 }
@@ -154,15 +209,15 @@ export interface AdminProfile {
 
 export interface Metrics {
   netSales: number
-  salesDelta: number
+  salesDelta: number | null
   ordersToday: number
-  ordersDelta: number
+  ordersDelta: number | null
   refunds: number
-  refundsDelta: number
+  refundsDelta: number | null
   rxRevenue: number
-  rxDelta: number
+  rxDelta: number | null
   retailRevenue: number
-  retailDelta: number
+  retailDelta: number | null
   dispensed: number
   capacity: number
 }

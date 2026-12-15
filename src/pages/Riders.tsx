@@ -26,6 +26,7 @@ import {
   type DeliveryBoardColumn,
 } from '../lib/deliveryOps'
 import { formatWhen, money } from '../lib/format'
+import { hashQuery } from '../nav'
 import {
   approveAdminRider,
   createAdminRider,
@@ -66,6 +67,13 @@ function approvalLabel(status: RiderApprovalStatus) {
   return 'Rejected'
 }
 
+const HUB_TABS: HubTab[] = ['overview', 'riders', 'assignments', 'board', 'cod', 'exceptions']
+
+function hubFromHash(): HubTab {
+  const q = hashQuery('tab') as HubTab
+  return HUB_TABS.includes(q) ? q : 'overview'
+}
+
 export function RidersPage() {
   const {
     snapshot,
@@ -90,7 +98,20 @@ export function RidersPage() {
     [snapshot?.orders, activeStoreId],
   )
 
-  const [hub, setHub] = useState<HubTab>('overview')
+  const [hub, setHub] = useState<HubTab>(hubFromHash)
+
+  useEffect(() => {
+    const sync = () => {
+      const q = hashQuery('tab') as HubTab
+      if (HUB_TABS.includes(q)) setHub(q)
+    }
+    window.addEventListener('hashchange', sync)
+    window.addEventListener('popstate', sync)
+    return () => {
+      window.removeEventListener('hashchange', sync)
+      window.removeEventListener('popstate', sync)
+    }
+  }, [])
   const [riderFilter, setRiderFilter] = useState<RiderFilter>('all')
   const [riders, setRiders] = useState<AdminRider[]>([])
   const [loading, setLoading] = useState(true)

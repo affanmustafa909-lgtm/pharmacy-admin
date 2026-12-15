@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Modal } from './Modal'
 import { canAssignOrReassignRider } from '../lib/deliveryOps'
-import { formatWhen, isPickupOrder, money, orderFlowStatuses, orderLabel } from '../lib/format'
+import { formatActivityDetail, formatWhen, isPickupOrder, money, orderFlowStatuses, orderLabel } from '../lib/format'
 import { useDashboard } from '../context/DashboardContext'
 import { apiFetch } from '../services/http'
 import type { AdminOrder, OrderStatus } from '../types'
@@ -492,7 +492,7 @@ export function OrderDetail({ order, onClose }: { order: AdminOrder | null; onCl
                               <strong>{activity.label}</strong>
                               <div className="mini">{activity.actor || '—'}</div>
                             </td>
-                            <td>{activity.detail || '—'}</td>
+                            <td>{formatActivityDetail(activity.detail)}</td>
                             <td>{formatWhen(activity.createdAt)}</td>
                           </tr>
                         ))}

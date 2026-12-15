@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Modal } from '../components/Modal'
 import { useDashboard } from '../context/DashboardContext'
 import { money } from '../lib/format'
+import { hashQuery } from '../nav'
 import { apiFetch } from '../services/http'
 import type { PharmacyLocation } from '../types'
 
@@ -771,12 +772,30 @@ function TransfersTab({ storeId, notify, pharmacies }: TabProps & { pharmacies: 
 
 type Tab = 'suppliers' | 'purchases' | 'transfers'
 
+function tabFromHash(): Tab {
+  const q = hashQuery('tab')
+  return q === 'purchases' || q === 'transfers' ? q : 'suppliers'
+}
+
 export function PurchasingPage() {
   const { snapshot, activeStoreId, notify } = useDashboard()
   const pharmacies = snapshot?.pharmacies ?? []
   const firstStoreId = pharmacies[0]?.id ?? ''
   const [storeId, setStoreId] = useState(activeStoreId || '')
-  const [tab, setTab] = useState<Tab>('suppliers')
+  const [tab, setTab] = useState<Tab>(tabFromHash)
+
+  useEffect(() => {
+    const sync = () => {
+      const q = hashQuery('tab')
+      if (q === 'suppliers' || q === 'purchases' || q === 'transfers') setTab(q)
+    }
+    window.addEventListener('hashchange', sync)
+    window.addEventListener('popstate', sync)
+    return () => {
+      window.removeEventListener('hashchange', sync)
+      window.removeEventListener('popstate', sync)
+    }
+  }, [])
 
   useEffect(() => {
     if (activeStoreId) setStoreId(activeStoreId)

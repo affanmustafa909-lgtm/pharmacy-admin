@@ -78,7 +78,9 @@ export function currencySymbol(codeOrLegacy: unknown = current.code) {
 
 export function subscribeCurrency(listener: () => void) {
   listeners.add(listener)
-  return () => listeners.delete(listener)
+  return () => {
+    listeners.delete(listener)
+  }
 }
 
 export function useCurrencyConfig(): CurrencyConfig {

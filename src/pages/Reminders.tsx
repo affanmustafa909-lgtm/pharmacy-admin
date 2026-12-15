@@ -20,7 +20,7 @@ export function RemindersPage() {
     <>
       <div className="page-head">
         <div>
-          <h1>Care program</h1>
+          <h1>Refill Reminders</h1>
           <p className="sub">Earn adherence points when patients stay on their reminders, then unlock better support.</p>
         </div>
       </div>

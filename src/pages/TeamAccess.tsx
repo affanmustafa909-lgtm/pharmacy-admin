@@ -10,7 +10,12 @@ import type { DeskRole, StaffInvite, TeamMember } from '../types'
 const ROLES: DeskRole[] = ['OWNER', 'STORE_MANAGER', 'PHARMACIST', 'ORDER_STAFF']
 
 export function TeamAccessPage() {
-  const { activeStore, activeStoreId, notify } = useDashboard()
+  const { activeStore, activeStoreId, snapshot, notify } = useDashboard()
+  const isOwner = snapshot?.admin.roleKey === 'ADMIN' || snapshot?.admin.deskRole === 'OWNER'
+  const pharmacies = snapshot?.pharmacies ?? []
+  const [selectedStoreId, setSelectedStoreId] = useState<string>(() => pharmacies[0]?.id ?? '')
+  const targetStoreId = activeStoreId || (isOwner ? selectedStoreId || pharmacies[0]?.id || '' : '')
+  const targetStore = activeStore ?? pharmacies.find((p) => p.id === targetStoreId) ?? null
   const [members, setMembers] = useState<TeamMember[]>([])
   const [invites, setInvites] = useState<StaffInvite[]>([])
   const [loading, setLoading] = useState(true)
@@ -19,16 +24,29 @@ export function TeamAccessPage() {
   const [inviteRole, setInviteRole] = useState<DeskRole>('ORDER_STAFF')
   const [invitePrice, setInvitePrice] = useState(false)
   const [inviteRefund, setInviteRefund] = useState(false)
+  const [inviteVerifyMedicines, setInviteVerifyMedicines] = useState(false)
+  const [inviteModerateReviews, setInviteModerateReviews] = useState(false)
   const [editMember, setEditMember] = useState<TeamMember | null>(null)
   const [editRole, setEditRole] = useState<DeskRole>('ORDER_STAFF')
   const [editPrice, setEditPrice] = useState(false)
   const [editRefund, setEditRefund] = useState(false)
+  const [editVerifyMedicines, setEditVerifyMedicines] = useState(false)
+  const [editModerateReviews, setEditModerateReviews] = useState(false)
+
+  useEffect(() => {
+    if (!activeStoreId && isOwner && !selectedStoreId && pharmacies[0]?.id) {
+      setSelectedStoreId(pharmacies[0].id)
+    }
+  }, [activeStoreId, isOwner, pharmacies, selectedStoreId])
 
   const loadTeam = useCallback(async () => {
-    if (!activeStoreId) return
+    if (!targetStoreId) {
+      setLoading(false)
+      return
+    }
     setLoading(true)
     try {
-      const payload = (await apiFetch(`/admin/stores/${encodeURIComponent(activeStoreId)}/team`)) as {
+      const payload = (await apiFetch(`/admin/stores/${encodeURIComponent(targetStoreId)}/team`)) as {
         members: TeamMember[]
         invites: StaffInvite[]
       }
@@ -39,16 +57,16 @@ export function TeamAccessPage() {
     } finally {
       setLoading(false)
     }
-  }, [activeStoreId, notify])
+  }, [notify, targetStoreId])
 
   useEffect(() => {
     void loadTeam()
   }, [loadTeam])
 
-  if (!activeStoreId || !activeStore) {
+  if (!targetStoreId || !targetStore) {
     return (
       <div className="empty">
-        <p className="sub">Open a store workspace to manage team access.</p>
+        <p className="sub">Open your assigned store workspace to manage team access.</p>
       </div>
     )
   }
@@ -62,18 +80,35 @@ export function TeamAccessPage() {
         <div>
           <h1>Team & Access</h1>
           <p className="sub">
-            {activeStore.code ? (
+            {targetStore.code ? (
               <>
-                <strong>{activeStore.code}</strong>
+                <strong>{targetStore.code}</strong>
                 {' · '}
               </>
             ) : null}
-            {activeStore.name} — invite staff, set desk roles, and control price or refund permissions.
+            {targetStore.name} — invite staff, set desk roles, and control price or refund permissions.
           </p>
         </div>
-        <button className="btn-dark" type="button" onClick={() => setInviteOpen(true)}>
-          <UserPlus size={15} /> Invite member
-        </button>
+        <div className="btn-row">
+          {!activeStoreId && isOwner && pharmacies.length > 0 ? (
+            <label className="field" style={{ minWidth: 210 }}>
+              <span>Store</span>
+              <select
+                value={targetStoreId}
+                onChange={(event) => setSelectedStoreId(event.target.value)}
+              >
+                {pharmacies.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.code ? `${p.code} · ${p.name}` : p.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          <button className="btn-dark" type="button" onClick={() => setInviteOpen(true)}>
+            <UserPlus size={15} /> Invite member
+          </button>
+        </div>
       </div>
 
       {loading ? (
@@ -108,6 +143,8 @@ export function TeamAccessPage() {
                         setEditRole(member.deskRole)
                         setEditPrice(member.canChangePrice)
                         setEditRefund(member.canRefund)
+                        setEditVerifyMedicines(member.canVerifyMedicines ?? false)
+                        setEditModerateReviews(member.canModerateProductReviews ?? false)
                       }}
                     >
                       Change role
@@ -195,6 +232,26 @@ export function TeamAccessPage() {
             ))}
           </select>
         </label>
+        {inviteRole === 'STORE_MANAGER' || inviteRole === 'PHARMACIST' ? (
+          <>
+            <div className="control-row">
+              <span className="control-ico"><Shield size={16} /></span>
+              <div>
+                <strong>Can verify scanner medicines</strong>
+                <p>Allow reviewing pending medicines, reports, and safety monographs.</p>
+              </div>
+              <Toggle on={inviteVerifyMedicines} label="Can verify scanner medicines" onClick={() => setInviteVerifyMedicines((value) => !value)} />
+            </div>
+            <div className="control-row">
+              <span className="control-ico"><Shield size={16} /></span>
+              <div>
+                <strong>Can moderate product reviews</strong>
+                <p>Allow approving or rejecting customer product reviews.</p>
+              </div>
+              <Toggle on={inviteModerateReviews} label="Can moderate product reviews" onClick={() => setInviteModerateReviews((value) => !value)} />
+            </div>
+          </>
+        ) : null}
         {inviteRole === 'STORE_MANAGER' ? (
           <>
             <div className="control-row">
@@ -226,13 +283,15 @@ export function TeamAccessPage() {
                 notify('Enter an email')
                 return
               }
-              void apiFetch(`/admin/stores/${encodeURIComponent(activeStoreId)}/invites`, {
+              void apiFetch(`/admin/stores/${encodeURIComponent(targetStoreId)}/invites`, {
                 method: 'POST',
                 body: JSON.stringify({
                   email,
                   deskRole: inviteRole,
                   canChangePrice: inviteRole === 'STORE_MANAGER' ? invitePrice : undefined,
                   canRefund: inviteRole === 'STORE_MANAGER' ? inviteRefund : undefined,
+                  canVerifyMedicines: inviteRole === 'STORE_MANAGER' || inviteRole === 'PHARMACIST' ? inviteVerifyMedicines : false,
+                  canModerateProductReviews: inviteRole === 'STORE_MANAGER' || inviteRole === 'PHARMACIST' ? inviteModerateReviews : false,
                 }),
               })
                 .then(async () => {
@@ -265,6 +324,26 @@ export function TeamAccessPage() {
             ))}
           </select>
         </label>
+        {editRole === 'STORE_MANAGER' || editRole === 'PHARMACIST' ? (
+          <>
+            <div className="control-row">
+              <span className="control-ico"><Shield size={16} /></span>
+              <div>
+                <strong>Can verify scanner medicines</strong>
+                <p>Allow reviewing pending medicines, reports, and safety monographs.</p>
+              </div>
+              <Toggle on={editVerifyMedicines} label="Can verify scanner medicines" onClick={() => setEditVerifyMedicines((value) => !value)} />
+            </div>
+            <div className="control-row">
+              <span className="control-ico"><Shield size={16} /></span>
+              <div>
+                <strong>Can moderate product reviews</strong>
+                <p>Allow approving or rejecting customer product reviews.</p>
+              </div>
+              <Toggle on={editModerateReviews} label="Can moderate product reviews" onClick={() => setEditModerateReviews((value) => !value)} />
+            </div>
+          </>
+        ) : null}
         {editRole === 'STORE_MANAGER' ? (
           <>
             <div className="control-row">
@@ -292,6 +371,8 @@ export function TeamAccessPage() {
                   deskRole: editRole,
                   canChangePrice: editRole === 'STORE_MANAGER' ? editPrice : false,
                   canRefund: editRole === 'STORE_MANAGER' ? editRefund : false,
+                  canVerifyMedicines: editRole === 'STORE_MANAGER' || editRole === 'PHARMACIST' ? editVerifyMedicines : false,
+                  canModerateProductReviews: editRole === 'STORE_MANAGER' || editRole === 'PHARMACIST' ? editModerateReviews : false,
                 }),
               })
                 .then(async () => {

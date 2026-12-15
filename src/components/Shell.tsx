@@ -1,62 +1,84 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ComponentType } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   ArrowLeft,
   BarChart3,
-  Boxes,
   Bell,
   Bike,
+  Building2,
   ChevronDown,
-  ClipboardList,
+  ChevronRight,
   Clock,
-  FileText,
-  HeartPulse,
-  LayoutGrid,
+  CreditCard,
+  Grid,
+  LayoutDashboard,
   LogOut,
-  MapPin,
   Menu,
-  MessageSquare,
   Moon,
   Pill,
   RefreshCw,
   Search,
   Settings,
-  CreditCard,
   ShoppingBag,
-  Smartphone,
+  SlidersHorizontal,
   Sun,
-  Truck,
-  UserCog,
-  Users,
   X,
 } from 'lucide-react'
 import { useDashboard } from '../context/DashboardContext'
+import { ALL_ECOSYSTEM_MODULES } from '../ecosystemCatalog'
+import { ERP_SIDEBAR_GROUPS, type SidebarSubItem } from '../erpNav'
 import { money } from '../lib/format'
-import { STORE_TOP_NAV, TOP_NAV } from '../nav'
 import type { PageId } from '../types'
-import { AuditPage } from '../pages/Audit'
-import { CustomersPage } from '../pages/Customers'
-import { MedicinesPage } from '../pages/Medicines'
-import { PurchasingPage } from '../pages/Purchasing'
-import { MessagesPage } from '../pages/Messages'
-import { MobileAppPage } from '../pages/MobileApp'
-import { OrdersPage } from '../pages/Orders'
+import { ModuleUnavailablePage } from '../pages/ModuleUnavailable'
 import { OverviewPage } from '../pages/Overview'
-import { ParallelPage } from '../pages/Parallel'
-import { PaymentsPage } from '../pages/Payments'
-import { PharmaciesPage } from '../pages/Pharmacies'
-import { PrescriptionsPage } from '../pages/Prescriptions'
-import { RemindersPage } from '../pages/Reminders'
-import { ReportsPage } from '../pages/Reports'
-import { RidersPage } from '../pages/Riders'
-import { SettingsPage } from '../pages/Settings'
-import { TeamAccessPage } from '../pages/TeamAccess'
 
-const PAGES: Record<PageId, () => ReactNode> = {
+const AllModulesPage = lazy(() => import('../pages/AllModules').then((m) => ({ default: m.AllModulesPage })))
+const AuditPage = lazy(() => import('../pages/Audit').then((m) => ({ default: m.AuditPage })))
+const CompaniesPage = lazy(() => import('../pages/Companies').then((m) => ({ default: m.CompaniesPage })))
+const ControlledDrugsPage = lazy(() => import('../pages/ControlledDrugs').then((m) => ({ default: m.ControlledDrugsPage })))
+const CustomersPage = lazy(() => import('../pages/Customers').then((m) => ({ default: m.CustomersPage })))
+const DoctorCRMPage = lazy(() => import('../pages/DoctorCRM').then((m) => ({ default: m.DoctorCRMPage })))
+const ExpiryReportsPage = lazy(() => import('../pages/ExpiryReports').then((m) => ({ default: m.ExpiryReportsPage })))
+const AccountingHubPage = lazy(() => import('../pages/FinanceHub').then((m) => ({ default: m.AccountingHubPage })))
+const BankManagementPage = lazy(() => import('../pages/FinanceHub').then((m) => ({ default: m.BankManagementPage })))
+const CashManagementPage = lazy(() => import('../pages/FinanceHub').then((m) => ({ default: m.CashManagementPage })))
+const ChartOfAccountsPage = lazy(() => import('../pages/FinanceHub').then((m) => ({ default: m.ChartOfAccountsPage })))
+const ExpensesPage = lazy(() => import('../pages/FinanceHub').then((m) => ({ default: m.ExpensesPage })))
+const FinancialStatementsPage = lazy(() => import('../pages/FinanceHub').then((m) => ({ default: m.FinancialStatementsPage })))
+const JournalsPage = lazy(() => import('../pages/FinanceHub').then((m) => ({ default: m.JournalsPage })))
+const PayablesPage = lazy(() => import('../pages/FinanceHub').then((m) => ({ default: m.PayablesPage })))
+const ReceivablesPage = lazy(() => import('../pages/FinanceHub').then((m) => ({ default: m.ReceivablesPage })))
+const KhataPage = lazy(() => import('../pages/Khata').then((m) => ({ default: m.KhataPage })))
+const MedicinesPage = lazy(() => import('../pages/Medicines').then((m) => ({ default: m.MedicinesPage })))
+const MessagesPage = lazy(() => import('../pages/Messages').then((m) => ({ default: m.MessagesPage })))
+const MobileAppPage = lazy(() => import('../pages/MobileApp').then((m) => ({ default: m.MobileAppPage })))
+const OrdersPage = lazy(() => import('../pages/Orders').then((m) => ({ default: m.OrdersPage })))
+const ParallelPage = lazy(() => import('../pages/Parallel').then((m) => ({ default: m.ParallelPage })))
+const PaymentsPage = lazy(() => import('../pages/Payments').then((m) => ({ default: m.PaymentsPage })))
+const PharmaciesPage = lazy(() => import('../pages/Pharmacies').then((m) => ({ default: m.PharmaciesPage })))
+const POSBillingPage = lazy(() => import('../pages/POSBilling').then((m) => ({ default: m.POSBillingPage })))
+const PrescriptionsPage = lazy(() => import('../pages/Prescriptions').then((m) => ({ default: m.PrescriptionsPage })))
+const PrintingPage = lazy(() => import('../pages/Printing').then((m) => ({ default: m.PrintingPage })))
+const PurchasingPage = lazy(() => import('../pages/Purchasing').then((m) => ({ default: m.PurchasingPage })))
+const RackLocationsPage = lazy(() => import('../pages/RackLocations').then((m) => ({ default: m.RackLocationsPage })))
+const RemindersPage = lazy(() => import('../pages/Reminders').then((m) => ({ default: m.RemindersPage })))
+const ReportsPage = lazy(() => import('../pages/Reports').then((m) => ({ default: m.ReportsPage })))
+const ReviewsPage = lazy(() => import('../pages/Reviews').then((m) => ({ default: m.ReviewsPage })))
+const RidersPage = lazy(() => import('../pages/Riders').then((m) => ({ default: m.RidersPage })))
+const SalesReturnsPage = lazy(() => import('../pages/SalesReturns').then((m) => ({ default: m.SalesReturnsPage })))
+const ScannerPage = lazy(() => import('../pages/Scanner').then((m) => ({ default: m.ScannerPage })))
+const SettingsPage = lazy(() => import('../pages/Settings').then((m) => ({ default: m.SettingsPage })))
+const ShiftsPage = lazy(() => import('../pages/Shifts').then((m) => ({ default: m.ShiftsPage })))
+const TaxReportsPage = lazy(() => import('../pages/TaxReports').then((m) => ({ default: m.TaxReportsPage })))
+const TeamAccessPage = lazy(() => import('../pages/TeamAccess').then((m) => ({ default: m.TeamAccessPage })))
+
+const PAGES: Record<PageId, ComponentType> = {
   overview: OverviewPage,
   orders: OrdersPage,
   payments: PaymentsPage,
   medicines: MedicinesPage,
+  scanner: ScannerPage,
+  reviews: ReviewsPage,
   purchasing: PurchasingPage,
   prescriptions: PrescriptionsPage,
   customers: CustomersPage,
@@ -70,49 +92,84 @@ const PAGES: Record<PageId, () => ReactNode> = {
   audit: AuditPage,
   messages: MessagesPage,
   settings: SettingsPage,
+  pos: POSBillingPage,
+  companies: CompaniesPage,
+  'expiry-reports': ExpiryReportsPage,
+  controlled: ControlledDrugsPage,
+  printing: PrintingPage,
+  'sales-returns': SalesReturnsPage,
+  'rack-shelf-bin': RackLocationsPage,
+  shifts: ShiftsPage,
+  khata: KhataPage,
+  'accounting-hub': AccountingHubPage,
+  'chart-of-accounts': ChartOfAccountsPage,
+  cash: CashManagementPage,
+  bank: BankManagementPage,
+  receivables: ReceivablesPage,
+  payables: PayablesPage,
+  expenses: ExpensesPage,
+  'journal-vouchers': JournalsPage,
+  'pl-tb-bs': FinancialStatementsPage,
+  'doctor-crm': DoctorCRMPage,
+  'tax-reports': TaxReportsPage,
 }
 
-/** Parallel page remains routable for deep links but is hidden until rules exist. */
-const RAIL: { id: PageId; label: string; icon: typeof LayoutGrid }[] = [
-  { id: 'overview', label: 'Overview', icon: LayoutGrid },
-  { id: 'orders', label: 'Orders', icon: ShoppingBag },
-  { id: 'payments', label: 'Payments', icon: CreditCard },
-  { id: 'medicines', label: 'Medicines', icon: Pill },
-  { id: 'purchasing', label: 'Purchasing', icon: Boxes },
-  { id: 'prescriptions', label: 'Photo Requests', icon: FileText },
-  { id: 'customers', label: 'Customers', icon: Users },
-  { id: 'pharmacies', label: 'Stores', icon: MapPin },
-  { id: 'riders', label: 'Rider', icon: Bike },
-  { id: 'reminders', label: 'Reminders', icon: HeartPulse },
-  { id: 'mobile', label: 'Mobile App', icon: Smartphone },
-  { id: 'reports', label: 'Reports', icon: BarChart3 },
-  { id: 'audit', label: 'Audit', icon: ClipboardList },
-  { id: 'messages', label: 'Messages', icon: MessageSquare },
-  { id: 'settings', label: 'Settings', icon: Settings },
-]
+const GROUP_ICONS: Record<string, typeof LayoutDashboard> = {
+  'business-mgmt': LayoutDashboard,
+  'pharmacy-ops': ShoppingBag,
+  'rider-delivery': Bike,
+  'inventory-purchasing': Pill,
+  'finance-accounting': CreditCard,
+  'reports-analytics': BarChart3,
+  'staff-admin': Settings,
+}
 
-const STORE_RAIL: { id: PageId; label: string; icon: typeof LayoutGrid }[] = [
-  { id: 'overview', label: 'Overview', icon: LayoutGrid },
-  { id: 'orders', label: 'Orders', icon: ShoppingBag },
-  { id: 'medicines', label: 'Products', icon: Pill },
-  { id: 'purchasing', label: 'Purchasing', icon: Boxes },
-  { id: 'prescriptions', label: 'Photo Requests', icon: FileText },
-  { id: 'pharmacies', label: 'Delivery', icon: Truck },
-  { id: 'riders', label: 'Rider', icon: Bike },
-  { id: 'team', label: 'Team & Access', icon: UserCog },
-  { id: 'settings', label: 'Store', icon: Settings },
-]
+function findUnavailableByHash(hash: string): SidebarSubItem | null {
+  if (!hash.startsWith('#module-')) return null
+  const id = hash.slice('#module-'.length).split('?')[0]
+  for (const g of ERP_SIDEBAR_GROUPS) {
+    const found = g.items.find((i) => i.id === id && i.page === 'module-unavailable')
+    if (found) return found
+  }
+  return null
+}
 
-type Panel = 'notices' | 'activity' | 'user' | 'search' | null
+type Panel = 'notices' | 'activity' | 'user' | 'search' | 'branches' | 'runtime' | null
 
 export function Shell() {
   const dash = useDashboard()
   const [panel, setPanel] = useState<Panel>(null)
+  const [zoomPct, setZoomPct] = useState<number>(100)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({
+    'business-mgmt': true,
+    'pharmacy-ops': false,
+    'rider-delivery': false,
+    'inventory-purchasing': false,
+    'finance-accounting': false,
+    'reports-analytics': false,
+    'staff-admin': false,
+  })
+  const [activeSubId, setActiveSubId] = useState<string>(() =>
+    window.location.hash.startsWith('#modules') ? 'all-modules' : 'dashboard',
+  )
+  const [viewMode, setViewMode] = useState<'page' | 'modules' | 'unavailable'>(() => {
+    const h = window.location.hash
+    if (h.startsWith('#modules')) return 'modules'
+    if (findUnavailableByHash(h)) return 'unavailable'
+    return 'page'
+  })
+  const [unavailableItem, setUnavailableItem] = useState<SidebarSubItem | null>(() =>
+    findUnavailableByHash(window.location.hash),
+  )
+  const navHistoryRef = useRef<string[]>([window.location.hash || '#overview'])
   const [query, setQuery] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [signingIn, setSigningIn] = useState(false)
+  const [online, setOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true))
+
   const {
     snapshot,
     page,
@@ -129,18 +186,81 @@ export function Shell() {
     markNoticesRead,
     activeStore,
     activeStoreId,
+    openStore,
     exitStore,
     currencyCode,
   } = dash
+
   const inStore = Boolean(activeStoreId && activeStore)
-  const topNav = inStore ? STORE_TOP_NAV : TOP_NAV
-  const isOwner = snapshot?.admin.roleKey === 'ADMIN'
-  const rail = inStore ? STORE_RAIL : RAIL.filter((item) => item.id !== 'audit' || isOwner)
+  const isOwner = snapshot?.admin.roleKey === 'ADMIN' || snapshot?.admin.deskRole === 'OWNER'
+
+  useEffect(() => {
+    const onOnline = () => setOnline(true)
+    const onOffline = () => setOnline(false)
+    window.addEventListener('online', onOnline)
+    window.addEventListener('offline', onOffline)
+    return () => {
+      window.removeEventListener('online', onOnline)
+      window.removeEventListener('offline', onOffline)
+    }
+  }, [])
 
   useEffect(() => {
     setPanel(null)
     setMobileNavOpen(false)
+    const h = window.location.hash
+    if (h.startsWith('#modules')) {
+      setViewMode('modules')
+      setUnavailableItem(null)
+      setActiveSubId('all-modules')
+    } else if (h.startsWith('#module-')) {
+      const found = findUnavailableByHash(h)
+      if (found) {
+        setUnavailableItem(found)
+        setViewMode('unavailable')
+        setActiveSubId(found.id)
+      }
+    } else {
+      setViewMode('page')
+      setUnavailableItem(null)
+    }
   }, [page])
+
+  useEffect(() => {
+    const onHash = () => {
+      const h = window.location.hash || '#overview'
+      const stack = navHistoryRef.current
+      if (stack[stack.length - 1] !== h) {
+        if (stack.length >= 2 && stack[stack.length - 2] === h) {
+          stack.pop()
+        } else {
+          stack.push(h)
+          if (stack.length > 40) stack.shift()
+        }
+      }
+      if (h.startsWith('#modules')) {
+        setViewMode('modules')
+        setUnavailableItem(null)
+        setActiveSubId('all-modules')
+      } else if (h.startsWith('#module-')) {
+        const found = findUnavailableByHash(h)
+        if (found) {
+          setUnavailableItem(found)
+          setViewMode('unavailable')
+          setActiveSubId(found.id)
+        }
+      } else {
+        setViewMode('page')
+        setUnavailableItem(null)
+      }
+    }
+    window.addEventListener('hashchange', onHash)
+    window.addEventListener('popstate', onHash)
+    return () => {
+      window.removeEventListener('hashchange', onHash)
+      window.removeEventListener('popstate', onHash)
+    }
+  }, [])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -195,14 +315,14 @@ export function Shell() {
         <div className="signed-grid" aria-hidden="true" />
         <div className="signed-shell">
           <aside className="signed-hero">
-            <div className="signed-hero-mark">h</div>
-            <p className="signed-kicker">Pharmacy operations</p>
+            <div className="signed-hero-mark">H</div>
+            <p className="signed-kicker">Hera Pharmacy ERP</p>
             <h1 className="signed-brand">hera.</h1>
-            <p className="signed-lead">Manage medicines, stock, charges, and every store order from one calm desk.</p>
+            <p className="signed-lead">Manage medicines, stock, scanner verification, and every store order from one enterprise desk.</p>
             <ul className="signed-points">
-              <li>Live catalog sync to the app</li>
-              <li>Store-level delivery & service charges</li>
-              <li>Order status and patient detail</li>
+              <li>Live catalog sync to Customer &amp; Rider apps</li>
+              <li>Store-level delivery, stock &amp; purchasing control</li>
+              <li>Pharmacist verification &amp; review moderation</li>
             </ul>
           </aside>
           <form
@@ -210,7 +330,7 @@ export function Shell() {
             onSubmit={(event) => {
               event.preventDefault()
               setSigningIn(true)
-              void signIn(email, password).finally(() => setSigningIn(false))
+              void signIn(email.trim(), password).finally(() => setSigningIn(false))
             }}
           >
             <p className="signed-card-kicker">Admin access</p>
@@ -225,253 +345,537 @@ export function Shell() {
               <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" placeholder="••••••••" />
             </label>
             <button className="signed-submit" type="submit" disabled={signingIn}>
-              {signingIn ? 'Signing in…' : 'Continue to admin'}
+              {signingIn ? 'Signing in…' : 'Continue to ERP'}
             </button>
             <p className="signed-hint">Use your Hera admin or store staff account.</p>
           </form>
+        </div>
+        <div className="toast-wrap" aria-live="polite">
+          <AnimatePresence>
+            {toasts.map((item) => (
+              <motion.div key={item.id} className="toast" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
+                {item.text}
+              </motion.div>
+            ))}
+          </AnimatePresence>
         </div>
       </div>
     )
   }
 
   const unread = snapshot?.notices.filter((notice) => !notice.read).length ?? 0
-  const mail =
-    snapshot?.threads.some(
-      (thread) =>
-        thread.unread > 0 &&
-        (!activeStoreId || !thread.storeId || thread.storeId === activeStoreId),
-    ) ?? false
   const Page = PAGES[page]
 
+  const navigateToPage = (targetPage: PageId, subId = '', search = '') => {
+    setViewMode('page')
+    setUnavailableItem(null)
+    if (subId) setActiveSubId(subId)
+    go(targetPage, search)
+  }
+
+  const toggleGroup = (groupId: string) => {
+    setExpandedGroups((prev) => ({ ...prev, [groupId]: !prev[groupId] }))
+  }
+
+  const openModulesView = () => {
+    setActiveSubId('all-modules')
+    setViewMode('modules')
+    window.location.hash = activeStoreId ? `#modules?workspace=${encodeURIComponent(activeStoreId)}` : '#modules'
+  }
+
+  const handleBack = () => {
+    if (navHistoryRef.current.length > 1) {
+      window.history.back()
+      return
+    }
+    if (viewMode === 'modules') {
+      navigateToPage('overview', 'dashboard')
+    } else {
+      openModulesView()
+    }
+  }
+
+  const openSubItem = (groupId: string, item: SidebarSubItem) => {
+    setActiveSubId(item.id)
+    setExpandedGroups((prev) => ({ ...prev, [groupId]: true }))
+    if (item.page === 'module-unavailable') {
+      setUnavailableItem(item)
+      setViewMode('unavailable')
+      window.location.hash = `#module-${item.id}`
+      return
+    }
+    if (item.page === 'modules') {
+      openModulesView()
+      return
+    }
+    navigateToPage(item.page, item.id, item.search)
+  }
+
   return (
-    <div className="canvas">
-      <div className="shell">
-        <header className="topbar">
+    <div className={`erp-app ${sidebarCollapsed ? 'is-collapsed' : ''}`}>
+      {mobileNavOpen ? (
+        <button
+          type="button"
+          className="erp-mobile-backdrop"
+          aria-label="Close sidebar"
+          onClick={() => setMobileNavOpen(false)}
+        />
+      ) : null}
+
+      <aside className={`erp-sidebar ${mobileNavOpen ? 'open' : ''}`} aria-label="ERP Sidebar Navigation">
+        <div className="erp-brand-bar">
+          <div className="erp-brand-left">
+            <div className="erp-logo-badge">H</div>
+            <div className="erp-brand-text">
+              <strong title={activeStore ? activeStore.name : 'Hera Pharmacy'}>
+                {activeStore ? activeStore.name : 'Hera Pharmacy'}
+              </strong>
+              <span>PHARMACY ERP</span>
+            </div>
+          </div>
           <button
-            className="icon-btn mobile-nav-toggle"
             type="button"
-            aria-label={mobileNavOpen ? 'Close navigation' : 'Open navigation'}
-            aria-expanded={mobileNavOpen}
-            onClick={() => setMobileNavOpen((open) => !open)}
+            className="erp-collapse-btn"
+            aria-label="Collapse sidebar"
+            onClick={() => {
+              if (mobileNavOpen) setMobileNavOpen(false)
+              else setSidebarCollapsed((c) => !c)
+            }}
           >
-            {mobileNavOpen ? <X size={18} /> : <Menu size={18} />}
+            <X size={16} />
           </button>
-          <button className="brand" type="button" onClick={() => go('overview')}>
-            <span className="brand-mark">h</span>
-            <span className="brand-copy">
-              <b>hera</b>
-              <small>
-                {inStore
-                  ? `${activeStore!.name}${activeStore!.code ? ` (${activeStore!.code})` : ''}`
-                  : 'Pharmacy admin'}
-              </small>
-            </span>
-          </button>
-          {inStore ? (
-            <button className="store-exit" type="button" onClick={exitStore}>
-              <ArrowLeft size={14} />
-              All stores
-            </button>
-          ) : null}
-          <nav className="nav-pill" aria-label="Primary">
-            {topNav.map((item) => {
-              const active = page === item.id
-              return (
-                <button key={item.id} className={active ? 'nav-item is-active' : 'nav-item'} type="button" onClick={() => go(item.id)} aria-current={active ? 'page' : undefined}>
-                  {active ? <motion.span layoutId="top-pill" className="nav-item-bg" transition={{ type: 'spring', stiffness: 420, damping: 34 }} /> : null}
-                  <span className="nav-item-label">{item.label}</span>
-                </button>
-              )
-            })}
-          </nav>
-          <div className="tool-group">
-            <button
-              className="icon-btn"
-              type="button"
-              aria-label="Refresh orders and data"
-              title="Refresh data"
-              onClick={() => void reload()}
-            >
-              <RefreshCw size={16} />
-            </button>
-            <button className="icon-btn" type="button" aria-label="Search" onClick={() => setPanel('search')}><Search size={16} /></button>
-            <button className="icon-btn" type="button" aria-label="Notifications" onClick={() => setPanel(panel === 'notices' ? null : 'notices')}>
-              <Bell size={16} />
-              {unread > 0 ? <i className="ping" /> : null}
-            </button>
-            <button className="icon-btn" type="button" aria-label="Recent activity" onClick={() => setPanel(panel === 'activity' ? null : 'activity')}><Clock size={16} /></button>
-          </div>
-          <button className="user-chip" type="button" onClick={() => setPanel(panel === 'user' ? null : 'user')}>
-            <span className="avatar">{snapshot?.admin.initials ?? 'AD'}</span>
-            <span>
-              <b>{snapshot?.admin.name ?? 'Admin'}</b>
-              <small>
-                {inStore
-                  ? `${activeStore!.name}${activeStore!.code ? ` · ${activeStore!.code}` : ''}`
-                  : (snapshot?.admin.email ?? 'Signed in')}
-              </small>
-            </span>
-            <ChevronDown size={16} />
-          </button>
-        </header>
-
-        {mobileNavOpen ? (
-          <button
-            className="mobile-nav-backdrop"
-            type="button"
-            aria-label="Close navigation"
-            onClick={() => setMobileNavOpen(false)}
-          />
-        ) : null}
-
-        <div className={`mobile-nav-drawer${mobileNavOpen ? ' is-open' : ''}`} aria-hidden={!mobileNavOpen}>
-          <div className="mobile-nav-head">
-            <strong>Navigate</strong>
-            <button className="icon-btn" type="button" aria-label="Close" onClick={() => setMobileNavOpen(false)}>
-              <X size={16} />
-            </button>
-          </div>
-          <nav className="mobile-nav-list" aria-label="Mobile sections">
-            {rail.map((item) => {
-              const Icon = item.icon
-              const active = page === item.id
-              return (
-                <button
-                  key={item.id}
-                  className={active ? 'mobile-nav-item is-active' : 'mobile-nav-item'}
-                  type="button"
-                  onClick={() => {
-                    go(item.id)
-                    setMobileNavOpen(false)
-                  }}
-                >
-                  <Icon size={18} strokeWidth={1.85} />
-                  <span>{item.label}</span>
-                  {item.id === 'messages' && mail ? <i className="ping" /> : null}
-                </button>
-              )
-            })}
-          </nav>
         </div>
 
-        <div className="workspace">
-          <aside className="rail-col">
-            <div className="theme-pill" aria-label="Theme">
-              <button className={theme === 'light' ? 'is-on' : ''} type="button" aria-label="Light theme" onClick={() => setTheme('light')}><Sun size={16} /></button>
-              <button className={theme === 'dark' ? 'is-on' : ''} type="button" aria-label="Dark theme" onClick={() => setTheme('dark')}><Moon size={16} /></button>
-            </div>
-            <div className="rail" aria-label="Sections">
-              {rail.map((item) => {
-                const Icon = item.icon
-                const active = page === item.id
-                return (
-                  <button
-                    key={item.id}
-                    className={active ? 'rail-btn is-on' : 'rail-btn'}
-                    type="button"
-                    onClick={() => go(item.id)}
-                    aria-label={item.label}
-                    title={item.label}
-                    aria-current={active ? 'page' : undefined}
-                  >
-                    <span className="rail-btn-circle" aria-hidden="true" />
-                    <Icon size={20} strokeWidth={1.85} />
-                    {item.id === 'messages' && mail ? <i className="ping" /> : null}
-                    <span className="rail-tip">{item.label}</span>
-                  </button>
-                )
-              })}
-            </div>
-            <div className="logout-pill grow">
-              {inStore ? (
-                <button className="rail-btn" type="button" aria-label="All stores" title="All stores" onClick={exitStore}>
-                  <span className="rail-btn-circle" aria-hidden="true" />
-                  <MapPin size={20} strokeWidth={1.85} />
-                  <span className="rail-tip">All stores</span>
+        <nav className="erp-sidebar-nav">
+          {/* Top-level single entries */}
+          <button
+            type="button"
+            className={`erp-nav-top ${viewMode === 'page' && page === 'overview' && activeSubId === 'dashboard' ? 'active' : ''}`}
+            onClick={() => navigateToPage('overview', 'dashboard')}
+          >
+            <LayoutDashboard size={16} />
+            <span>Dashboard</span>
+          </button>
+
+          <button
+            type="button"
+            className={`erp-nav-top ${panel === 'search' ? 'active' : ''}`}
+            onClick={() => setPanel('search')}
+          >
+            <Search size={16} />
+            <span>Find by Code</span>
+          </button>
+
+          <button
+            type="button"
+            className={`erp-nav-top ${viewMode === 'modules' ? 'active' : ''}`}
+            onClick={openModulesView}
+          >
+            <Grid size={16} />
+            <span>All Modules</span>
+          </button>
+
+          <button
+            type="button"
+            className={`erp-nav-top ${viewMode === 'page' && page === 'pharmacies' ? 'active' : ''}`}
+            onClick={() => navigateToPage('pharmacies', 'branches')}
+          >
+            <Building2 size={16} />
+            <span>Pharmacies</span>
+          </button>
+
+          <div className="erp-nav-divider" />
+
+          {/* Expandable parent groups & nested submenus */}
+          {ERP_SIDEBAR_GROUPS.filter((g) => !g.ownerOnly || isOwner).map((group) => {
+            const visibleItems = group.items.filter((i) => !i.ownerOnly || isOwner)
+            const isExpanded = Boolean(expandedGroups[group.id])
+            const GroupIcon = GROUP_ICONS[group.id] || SlidersHorizontal
+            const hasActiveChild = visibleItems.some(
+              (item) =>
+                activeSubId === item.id &&
+                ((viewMode === 'page' && item.page === page) ||
+                  (viewMode === 'unavailable' && unavailableItem?.id === item.id)),
+            )
+
+            return (
+              <div key={group.id} className={`erp-nav-group ${hasActiveChild ? 'has-active' : ''}`}>
+                <button
+                  type="button"
+                  className={`erp-group-trigger ${hasActiveChild ? 'active' : ''}`}
+                  aria-expanded={isExpanded}
+                  onClick={() => toggleGroup(group.id)}
+                >
+                  <span className="erp-group-left">
+                    <GroupIcon size={15} />
+                    <span>{group.label}</span>
+                  </span>
+                  <span className="erp-group-right">
+                    <span className="erp-group-count">{visibleItems.length}</span>
+                    {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                  </span>
                 </button>
-              ) : null}
-              <button className="rail-btn" type="button" aria-label="Sign out" title="Sign out" onClick={signOut}>
-                <span className="rail-btn-circle" aria-hidden="true" />
-                <LogOut size={20} strokeWidth={1.85} />
-                <span className="rail-tip">Sign out</span>
+
+                {isExpanded ? (
+                  <div className="erp-submenu">
+                    {visibleItems.map((item) => {
+                      const isSubActive =
+                        activeSubId === item.id &&
+                        ((viewMode === 'page' && item.page === page) ||
+                          (viewMode === 'unavailable' && unavailableItem?.id === item.id))
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          className={`erp-sub-item ${isSubActive ? 'active' : ''} ${item.status === 'missing' ? 'is-missing' : ''}`}
+                          onClick={() => openSubItem(group.id, item)}
+                        >
+                          <span className="erp-sub-dot" />
+                          <span className="erp-sub-label">{item.label}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                ) : null}
+              </div>
+            )
+          })}
+        </nav>
+
+        {/* Bottom System Status area */}
+        <div className="erp-sidebar-footer">
+          <div className="erp-footer-brand">HERA PHARMACY</div>
+          <div className="erp-sys-status">
+            <span className={`erp-status-dot ${online && !error ? 'online' : 'offline'}`} />
+            <strong>{online && !error ? 'Online' : error ? 'Sync paused' : 'Offline'}</strong>
+            <span className="erp-sys-sep">·</span>
+            <span className="erp-sys-meta">{loading ? 'Syncing…' : 'Live'}</span>
+          </div>
+        </div>
+      </aside>
+
+      <div className="erp-workspace" style={{ zoom: zoomPct / 100 }}>
+        <header className="erp-topbar">
+          <div className="erp-topbar-left">
+            <button
+              type="button"
+              className="erp-icon-btn"
+              aria-label="Toggle sidebar"
+              onClick={() => {
+                if (window.innerWidth <= 960) setMobileNavOpen((v) => !v)
+                else setSidebarCollapsed((v) => !v)
+              }}
+            >
+              <Menu size={17} />
+            </button>
+
+            <div className="erp-head-identity">
+              <span className="erp-head-emblem">{activeStore ? activeStore.code?.slice(0, 2) || 'ST' : 'HP'}</span>
+              <div className="erp-store-meta">
+                <strong>{activeStore ? activeStore.name : 'Hera Pharmacy'}</strong>
+                <span>
+                  {activeStore ? activeStore.address : 'All Branches'}
+                  <em className="erp-role-dot">·</em>
+                  {snapshot?.admin.role ?? 'Admin'}
+                </span>
+              </div>
+            </div>
+
+            {inStore ? (
+              <button type="button" className="erp-pill-btn erp-pill-soft" onClick={exitStore}>
+                <ArrowLeft size={13} /> All stores
+              </button>
+            ) : null}
+          </div>
+
+          <div className="erp-topbar-right">
+            <button
+              type="button"
+              className="erp-search-pill"
+              onClick={() => setPanel('search')}
+              title="Find by code, SKU, order or patient"
+            >
+              <Search size={13} />
+              <span>Quick find…</span>
+              <kbd>⌘K</kbd>
+            </button>
+
+            <button
+              type="button"
+              className="erp-branch-pill"
+              onClick={() => setPanel(panel === 'branches' ? null : 'branches')}
+              title="Switch active pharmacy branch"
+            >
+              <Building2 size={13} />
+              <span>{activeStore ? activeStore.name : 'All branches'}</span>
+              <ChevronDown size={13} />
+            </button>
+
+            <div className="erp-utility-capsule">
+              <span className={`erp-live-pill ${online ? 'ok' : 'warn'}`} title={online ? 'Backend API connected' : 'Offline'}>
+                <span className="erp-live-dot" />
+                {online ? 'Live' : 'Offline'}
+              </span>
+
+              <span className="erp-capsule-sep" />
+
+              <div className="erp-zoom-segmented" role="group" aria-label="Workspace zoom">
+                <button type="button" title="Zoom out" aria-label="Zoom out" onClick={() => setZoomPct((z) => Math.max(80, z - 10))}>
+                  −
+                </button>
+                <span className="erp-zoom-label">{zoomPct}%</span>
+                <button type="button" title="Zoom in" aria-label="Zoom in" onClick={() => setZoomPct((z) => Math.min(120, z + 10))}>
+                  +
+                </button>
+              </div>
+
+              <span className="erp-capsule-sep" />
+
+              <button
+                type="button"
+                className="erp-capsule-btn"
+                title={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
+                aria-label="Toggle theme"
+                onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
+              >
+                {theme === 'light' ? <Moon size={14} /> : <Sun size={14} />}
+              </button>
+
+              <button
+                type="button"
+                className="erp-capsule-btn erp-bell-btn"
+                title="Alerts & notifications"
+                aria-label="Alerts"
+                onClick={() => {
+                  const next = panel === 'notices' ? null : 'notices'
+                  setPanel(next)
+                  if (next === 'notices') markNoticesRead()
+                }}
+              >
+                <Bell size={14} />
+                {unread ? <span className="erp-alert-count">{unread}</span> : null}
+              </button>
+
+              <button
+                type="button"
+                className="erp-capsule-btn erp-runtime-btn"
+                title="Module runtime & system health"
+                onClick={() => setPanel(panel === 'runtime' ? null : 'runtime')}
+              >
+                <Grid size={13} />
+                <span>Runtime</span>
               </button>
             </div>
-          </aside>
 
-          <main className="content">
-            {error ? (
-              <div className="error-banner">
-                {error}
-                <button className="btn-soft" type="button" onClick={() => void reload()} style={{ marginLeft: 8 }}>Retry</button>
-              </div>
-            ) : null}
-            {loading || !snapshot ? (
-              <div className="grid-3">
-                <div className="skel" />
-                <div className="skel" />
-                <div className="skel" />
-              </div>
-            ) : (
-              <AnimatePresence mode="wait">
-                <motion.div
-                  key={`${activeStoreId ?? 'all'}-${page}-${currencyCode}`}
-                  initial={{ opacity: 0, y: 12 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -8 }}
-                  transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-                >
-                  <Page />
-                </motion.div>
-              </AnimatePresence>
-            )}
-          </main>
-        </div>
+            <button
+              type="button"
+              className="erp-user-pill"
+              onClick={() => setPanel(panel === 'user' ? null : 'user')}
+              title="Account & quick links"
+            >
+              <span className="erp-user-avatar">
+                {(snapshot?.admin.name ?? 'AD').split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase()}
+              </span>
+              <span className="erp-user-name">{snapshot?.admin.name.split(' ')[0] ?? 'Admin'}</span>
+              <ChevronDown size={12} />
+            </button>
 
+            <button
+              type="button"
+              className="erp-icon-btn danger-ghost"
+              title="Sign out"
+              aria-label="Sign out"
+              onClick={signOut}
+            >
+              <LogOut size={15} />
+            </button>
+          </div>
+        </header>
+
+        <main className="erp-main">
+          {error ? (
+            <div className="banner">
+              <div>
+                <strong>Sync paused</strong>
+                <div className="sub">{error}</div>
+              </div>
+              <button className="btn-soft" type="button" onClick={reload}>
+                <RefreshCw size={14} /> Retry
+              </button>
+            </div>
+          ) : null}
+
+          {snapshot && (viewMode !== 'page' || page !== 'overview') ? (
+            <div className="erp-back-bar no-print">
+              <button type="button" className="btn-soft erp-back-btn" onClick={handleBack}>
+                <ArrowLeft size={14} />
+                <span>Back</span>
+              </button>
+              <span className="sub">
+                {viewMode === 'modules'
+                  ? 'All Admin Modules'
+                  : viewMode === 'unavailable' && unavailableItem
+                    ? `All Modules / ${unavailableItem.label}`
+                    : `Dashboard / ${page.replace(/-/g, ' ')}`}
+              </span>
+            </div>
+          ) : null}
+
+          {loading && !snapshot ? (
+            <div className="card">
+              <div className="skeleton" style={{ height: 22, width: '36%' }} />
+              <div className="skeleton mt" style={{ height: 14, width: '62%' }} />
+              <div className="skeleton mt" style={{ height: 240, width: '100%' }} />
+            </div>
+          ) : snapshot ? (
+            <Suspense
+              fallback={
+                <div className="card">
+                  <div className="skeleton" style={{ height: 22, width: '36%' }} />
+                  <div className="skeleton mt" style={{ height: 14, width: '62%' }} />
+                  <div className="skeleton mt" style={{ height: 200, width: '100%' }} />
+                </div>
+              }
+            >
+              {viewMode === 'modules' ? (
+                <AllModulesPage
+                  onSelectUnavailable={(item) => {
+                    setUnavailableItem(item)
+                    setViewMode('unavailable')
+                    window.location.hash = `#module-${item.id}`
+                  }}
+                />
+              ) : viewMode === 'unavailable' && unavailableItem ? (
+                <ModuleUnavailablePage
+                  item={unavailableItem}
+                  onOpenAllModules={openModulesView}
+                />
+              ) : (
+                <Page />
+              )}
+            </Suspense>
+          ) : null}
+        </main>
+
+        {/* Dropdown Popovers */}
         <AnimatePresence>
-          {panel === 'notices' && snapshot ? (
-            <motion.div className="popover" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }}>
+          {panel === 'branches' && snapshot ? (
+            <motion.div className="popover" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
               <div className="pop-head">
-                <strong>Notifications</strong>
-                <button className="btn-ghost" type="button" onClick={() => void markNoticesRead()}>Mark read</button>
+                <strong>Switch pharmacy branch</strong>
+                {activeStoreId ? (
+                  <button type="button" className="btn-soft" onClick={() => { exitStore(); setPanel(null) }}>
+                    All branches
+                  </button>
+                ) : null}
               </div>
-              {snapshot.notices.map((notice) => (
-                <button key={notice.id} className={notice.read ? 'notice' : 'notice unread'} type="button" onClick={() => go(notice.page)}>
-                  <b>{notice.title}</b>
-                  <span>{notice.body}</span>
+              {snapshot.pharmacies.map((ph) => (
+                <button
+                  key={ph.id}
+                  type="button"
+                  className="notice"
+                  onClick={() => {
+                    openStore(ph.id)
+                    setPanel(null)
+                  }}
+                >
+                  <b>{ph.name}</b>
+                  <span>{ph.address}</span>
                 </button>
               ))}
             </motion.div>
           ) : null}
+
+          {panel === 'notices' && snapshot ? (
+            <motion.div className="popover" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
+              <div className="pop-head">
+                <strong>Alerts</strong>
+                <span>{snapshot.notices.length}</span>
+              </div>
+              {snapshot.notices.length ? (
+                snapshot.notices.map((notice) => (
+                  <button
+                    key={notice.id}
+                    type="button"
+                    className="notice"
+                    onClick={() => navigateToPage(notice.page)}
+                  >
+                    <b>{notice.title}</b>
+                    <span>{notice.body}</span>
+                    <em><Clock size={12} /> {notice.at}</em>
+                  </button>
+                ))
+              ) : (
+                <div className="empty">No alerts right now.</div>
+              )}
+            </motion.div>
+          ) : null}
+
           {panel === 'activity' && snapshot ? (
-            <motion.div className="popover" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
-              <div className="pop-head"><strong>Recent orders</strong></div>
-              {snapshot.orders
-                .filter((order) => !activeStoreId || order.pharmacyId === activeStoreId)
-                .slice(0, 5)
-                .map((order) => (
-                <button key={order.id} className="notice" type="button" onClick={() => go('orders')}>
-                  <b>{order.id} · {money(order.total)}</b>
-                  <span>{order.customerName} · {order.itemSummary}</span>
+            <motion.div className="popover" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
+              <div className="pop-head"><strong>Recent activity</strong></div>
+              {snapshot.orders.slice(0, 6).map((order) => (
+                <button key={order.id} type="button" className="notice" onClick={() => navigateToPage('orders')}>
+                  <b>{order.id} · {order.status}</b>
+                  <span>{order.customerName} — {money(order.total)}</span>
                 </button>
               ))}
             </motion.div>
           ) : null}
-          {panel === 'user' ? (
-            <motion.div className="popover" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} style={{ width: 240 }}>
-              <button className="notice" type="button" onClick={() => go('settings')}><b>Settings</b><span>Store preferences</span></button>
-              <button className="notice" type="button" onClick={signOut}><b>Sign out</b><span>End this admin session</span></button>
+
+          {panel === 'runtime' && snapshot ? (
+            <motion.div className="popover small" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
+              <div className="pop-head">
+                <strong>Module Runtime</strong>
+                <span>{ALL_ECOSYSTEM_MODULES.length} modules</span>
+              </div>
+              <button className="notice" type="button" onClick={() => { setPanel(null); openModulesView() }}>
+                <b>All Modules Catalog</b>
+                <span>{ALL_ECOSYSTEM_MODULES.filter((m) => m.status === 'implemented').length} active modules ready</span>
+              </button>
+              <button className="notice" type="button" onClick={() => { setPanel(null); navigateToPage('pharmacies', 'branches') }}>
+                <b>Pharmacy Branches ({snapshot.pharmacies.length})</b>
+                <span>{snapshot.pharmacies.filter((p) => p.status === 'active').length} active stores synced</span>
+              </button>
+            </motion.div>
+          ) : null}
+
+          {panel === 'user' && snapshot ? (
+            <motion.div className="popover small" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
+              <div className="pop-head">
+                <strong>{snapshot.admin.name}</strong>
+                <span>{snapshot.admin.role} · {currencyCode}</span>
+              </div>
+              <button className="notice" type="button" onClick={() => navigateToPage('scanner', 'admin-panel')}>
+                <b>Scanner &amp; Verification</b><span>Pending &amp; duplicate queues</span>
+              </button>
+              <button className="notice" type="button" onClick={() => navigateToPage('reviews')}>
+                <b>Review Moderation</b><span>Product &amp; store reviews</span>
+              </button>
+              <button className="notice" type="button" onClick={() => navigateToPage('settings', 'settings')}>
+                <b>Settings</b><span>Store &amp; currency preferences</span>
+              </button>
+              <button className="notice" type="button" onClick={signOut}>
+                <b>Sign out</b><span>End this admin session</span>
+              </button>
             </motion.div>
           ) : null}
         </AnimatePresence>
       </div>
 
+      {/* Find by Code / Global Search Modal */}
       <AnimatePresence>
         {panel === 'search' ? (
           <motion.div className="modal-backdrop" onMouseDown={() => setPanel(null)} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
             <motion.div className="palette" onMouseDown={(event) => event.stopPropagation()} initial={{ y: 12, opacity: 0 }} animate={{ y: 0, opacity: 1 }}>
               <div className="search">
                 <Search size={16} />
-                <input autoFocus placeholder="Search orders, medicines, patients…" value={query} onChange={(event) => setQuery(event.target.value)} />
+                <input
+                  autoFocus
+                  placeholder="Find by code, SKU, order ID, medicine, or patient…"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                />
               </div>
               <div className="mt">
                 {query.trim() && results.length === 0 ? <div className="empty">Nothing matches “{query}”.</div> : null}
@@ -480,20 +884,27 @@ export function Shell() {
                   return (
                     <div key={`${result.group}-${result.id}`}>
                       {showGroup ? <div className="group-label">{result.group}</div> : null}
-                      <button className="result" type="button" onClick={() => { setQuery(''); go(result.page, result.search) }}>
+                      <button
+                        className="result"
+                        type="button"
+                        onClick={() => {
+                          setQuery('')
+                          navigateToPage(result.page, '', result.search)
+                        }}
+                      >
                         <span><b>{result.title}</b><span>{result.meta}</span></span>
                       </button>
                     </div>
                   )
                 })}
-                {!query.trim() ? <div className="empty">Try a patient, SKU, or order id.</div> : null}
+                {!query.trim() ? <div className="empty">Try an order number, medicine SKU/barcode, or patient name.</div> : null}
               </div>
             </motion.div>
           </motion.div>
         ) : null}
       </AnimatePresence>
 
-      {(panel === 'notices' || panel === 'activity' || panel === 'user') ? (
+      {(panel === 'notices' || panel === 'activity' || panel === 'user' || panel === 'branches' || panel === 'runtime') ? (
         <button className="pop-backdrop" aria-label="Close menu" type="button" onClick={() => setPanel(null)} />
       ) : null}
 

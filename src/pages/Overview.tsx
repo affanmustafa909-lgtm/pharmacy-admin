@@ -1,21 +1,42 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowDownRight, ArrowUpRight, RefreshCw, ShoppingBag, Wallet } from 'lucide-react'
+import { ArrowDownRight, ArrowUpRight, RefreshCw, ScanLine, ShoppingBag, Star, Wallet } from 'lucide-react'
 import { CountUp } from '../components/CountUp'
 import { Modal } from '../components/Modal'
 import { OrderDetail } from '../components/OrderDetail'
 import { OrderTable } from '../components/OrderTable'
 import { SalesChart } from '../components/SalesChart'
 import { useDashboard } from '../context/DashboardContext'
-import { deltaText, greeting, money } from '../lib/format'
+import { deltaText, money } from '../lib/format'
 import { EXPIRY_SOON_DAYS, calendarDaysLeft, expiryLabel, expiryState, formatExpiry } from '../lib/expiry-Status'
 import type { OrderStatus } from '../types'
 
-function Delta({ value, note }: { value: number; note: string }) {
-  const up = value >= 0
+function Delta({ value, note }: { value: number | null | undefined; note: string }) {
+  if (value === null) {
+    return (
+      <div className="delta" style={{ color: '#0f766e' }}>
+        New <em>{note}</em>
+      </div>
+    )
+  }
+  if (value === undefined || !Number.isFinite(value)) {
+    return (
+      <div className="delta" style={{ color: 'var(--muted)' }}>
+        N/A
+      </div>
+    )
+  }
+  if (value === 0) {
+    return (
+      <div className="delta" style={{ color: 'var(--muted)' }}>
+        0.0% <em>no change</em>
+      </div>
+    )
+  }
+  const up = value > 0
   const Icon = up ? ArrowUpRight : ArrowDownRight
   return (
     <div className={up ? 'delta good' : 'delta bad'}>
-      <Icon size={14} />
+      <Icon size={13} />
       {deltaText(value)} <em>{note}</em>
     </div>
   )
@@ -44,7 +65,6 @@ export function OverviewPage() {
   const [medicineId, setMedicineId] = useState(scopedMeds[0]?.id ?? '')
   const [quantity, setQuantity] = useState('24')
 
-  // Same rule as the Medicines page: only medicines with stock, expired or within EXPIRY_SOON_DAYS.
   const expiryAlerts = scopedMeds
     .filter((item) => item.stock > 0)
     .map((item) => ({
@@ -73,148 +93,223 @@ export function OverviewPage() {
 
   const metrics = data.metrics[store] ?? data.metrics.all
   const chart = data.chart[store] ?? data.chart.all
+
+  const scopedOrders = useMemo(
+    () => data.orders.filter((order) => store === 'all' || order.pharmacyId === store),
+    [data.orders, store],
+  )
+
   const orders = useMemo(() => {
-    return data.orders.filter((order) => {
-      const storeOk = store === 'all' || order.pharmacyId === store
+    return scopedOrders.filter((order) => {
       const statusOk = status === 'all' || order.status === status
       const text = `${order.id} ${order.customerName} ${order.itemSummary}`.toLowerCase()
-      return storeOk && statusOk && text.includes(query.trim().toLowerCase())
+      return statusOk && text.includes(query.trim().toLowerCase())
     })
-  }, [data.orders, query, status, store])
-  const progress = Math.min(100, Math.round((metrics.dispensed / metrics.capacity) * 100))
+  }, [scopedOrders, query, status])
+
+  const pendingOrdersCount = scopedOrders.filter((o) =>
+    ['placed', 'preparing', 'ready_for_pickup', 'out_for_delivery'].includes(o.status),
+  ).length
+  const completedOrdersCount = scopedOrders.filter((o) =>
+    ['delivered', 'collected'].includes(o.status),
+  ).length
+  const activeStoresCount = data.pharmacies.filter((p) => p.status === 'active').length
+  const pendingRxCount =
+    data.dashboardCounts?.pendingRx ??
+    data.prescriptions.filter((p) => p.status === 'pending').length
+  const lowStockThreshold = data.settings?.lowStockThreshold ?? 10
+  const lowStockCount =
+    data.dashboardCounts?.lowStock ??
+    scopedMeds.filter((m) => m.stock <= lowStockThreshold).length
+
+  const orderStatusBreakdown = useMemo(() => {
+    const counts: Record<string, number> = {}
+    scopedOrders.forEach((o) => {
+      counts[o.status] = (counts[o.status] ?? 0) + 1
+    })
+    return Object.entries(counts)
+  }, [scopedOrders])
+
+  const progress = Math.min(100, Math.round((metrics.dispensed / Math.max(1, metrics.capacity)) * 100))
   const openOrder = data.orders.find((order) => order.id === openId) ?? null
 
   return (
-    <>
-      {customerAppNotices.length ? (
-        <section className="card" style={{ marginBottom: 16, borderLeft: '4px solid #f5a623' }}>
-          <div className="block-head">
-            <h2>Customer App orders</h2>
-            <button className="btn-soft" type="button" onClick={() => go('orders')}>Review orders</button>
-          </div>
-          <p className="sub">New orders received from the Customer App — accept and update status so none are missed.</p>
-          <ul className="list">
-            {customerAppNotices.slice(0, 4).map((notice) => (
-              <li key={notice.id}>
-                <strong>{notice.title}</strong>
-                <div className="sub">{notice.body}</div>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-      {inventoryNotices.length ? (
-        <section className="card" style={{ marginBottom: 16, borderLeft: '4px solid #d92d20' }}>
-          <div className="block-head">
-            <h2>Stock & expiry alerts</h2>
-            <button className="btn-soft" type="button" onClick={() => go('medicines')}>Open products</button>
-          </div>
-          <ul className="list">
-            {inventoryNotices.slice(0, 4).map((notice) => (
-              <li key={notice.id}>
-                <strong>{notice.title}</strong>
-                <div className="sub">{notice.body}</div>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-      <div className="page-head">
+    <div className="erp-stack">
+      <div className="erp-page-head">
         <div>
-          <h1 className="greeting">{activeStore ? activeStore.name : greeting(data.admin.firstName)}</h1>
-          <p className="sub">
+          <h1 className="erp-h1">
+            {activeStore ? `${activeStore.name} Overview` : 'Executive Dashboard'}
+          </h1>
+          <p className="erp-sub">
             {activeStore
-              ? `Store desk — orders, stock, and sales for ${activeStore.name}.`
-              : 'Stay on top of orders, stock, and patient reminders.'}
+              ? `Real-time retail, inventory, prescription, and fulfillment metrics for ${activeStore.name}.`
+              : `Real-time retail, inventory, scanner verification, and branch performance across Hera Pharmacy.`}
           </p>
         </div>
+
+        <div className="erp-topbar-right">
+          {!activeStoreId ? (
+            <select
+              className="select"
+              value={store}
+              onChange={(event) => setStore(event.target.value)}
+              aria-label="Filter dashboard by store"
+            >
+              <option value="all">All branches</option>
+              {data.pharmacies.map((pharmacy) => (
+                <option key={pharmacy.id} value={pharmacy.id}>
+                  {pharmacy.name.replace('Hera ', '')}
+                </option>
+              ))}
+            </select>
+          ) : null}
+          <button type="button" className="erp-pill-btn erp-pill-green" onClick={() => go('pos')}>
+            POS
+          </button>
+          <button type="button" className="erp-pill-btn" onClick={() => go('pharmacies')}>
+            Pharmacies
+          </button>
+          <button type="button" className="erp-pill-btn" onClick={() => go('orders')}>
+            <ShoppingBag size={13} /> Orders
+          </button>
+          <button type="button" className="erp-pill-btn" onClick={() => go('scanner')}>
+            <ScanLine size={13} /> Scanner
+          </button>
+          <button type="button" className="erp-pill-btn" onClick={() => go('reviews')}>
+            <Star size={13} /> Reviews
+          </button>
+        </div>
       </div>
-      {data.dashboardCounts ? (
-        <section className="dash-metric-grid" aria-label="Dashboard metrics">
-          <article className="metric-tile lift">
-            <small>Pending Rx</small>
-            <div className="metric-value">{data.dashboardCounts.pendingRx}</div>
-          </article>
-          <article className="metric-tile lift">
-            <small>Low stock</small>
-            <div className="metric-value">{data.dashboardCounts.lowStock}</div>
-          </article>
-          <article className="metric-tile lift">
-            <small>Expired</small>
-            <div className="metric-value">{expiredCount}</div>
-          </article>
-          <article className="metric-tile lift">
-            <small>Expiring ≤ {EXPIRY_SOON_DAYS} days</small>
-            <div className="metric-value">{soonCount}</div>
-          </article>
-          <article className="metric-tile lift">
-            <small>Orders today</small>
-            <div className="metric-value">{data.dashboardCounts.ordersToday}</div>
-          </article>
+
+      {/* SALES & REVENUE */}
+      <section>
+        <div className="erp-section-label">Sales &amp; Revenue</div>
+        <div className="erp-kpi-grid">
+          <div className="erp-kpi-card highlight">
+            <span className="erp-kpi-label">Net Sales</span>
+            <div className="erp-kpi-val"><CountUp value={metrics.netSales} money decimals={2} /></div>
+            <Delta value={metrics.salesDelta} note="vs last month" />
+          </div>
+          <div className="erp-kpi-card highlight">
+            <span className="erp-kpi-label">Today&apos;s Sales</span>
+            <div className="erp-kpi-val"><CountUp value={metrics.ordersToday} money decimals={2} /></div>
+            <Delta value={metrics.ordersDelta} note="orders vs last month" />
+          </div>
+          <div className="erp-kpi-card">
+            <span className="erp-kpi-label">Retail Sales</span>
+            <div className="erp-kpi-val"><CountUp value={metrics.retailRevenue} money decimals={2} /></div>
+            <Delta value={metrics.retailDelta} note="vs last month" />
+          </div>
+          <div className="erp-kpi-card">
+            <span className="erp-kpi-label">Prescription Sales</span>
+            <div className="erp-kpi-val"><CountUp value={metrics.rxRevenue} money decimals={2} /></div>
+            <Delta value={metrics.rxDelta} note="vs last month" />
+          </div>
+          <div className="erp-kpi-card">
+            <span className="erp-kpi-label">Refunds</span>
+            <div className="erp-kpi-val"><CountUp value={metrics.refunds} money decimals={2} /></div>
+            <Delta value={metrics.refundsDelta} note="vs last month" />
+          </div>
+          <div className="erp-kpi-card">
+            <span className="erp-kpi-label">Orders Today</span>
+            <div className="erp-kpi-val">{data.dashboardCounts?.ordersToday ?? 0}</div>
+            <span className="erp-kpi-hint">Pending Rx: {data.dashboardCounts?.pendingRx ?? 0}</span>
+          </div>
+        </div>
+      </section>
+
+      {/* OPERATIONS & INVENTORY */}
+      <section>
+        <div className="erp-section-label">Operations &amp; Inventory</div>
+        <div className="erp-kpi-grid">
+          <button type="button" className="erp-kpi-card" onClick={() => go('orders')} style={{ cursor: 'pointer' }}>
+            <span className="erp-kpi-label">Total Orders</span>
+            <div className="erp-kpi-val">{scopedOrders.length}</div>
+            <span className="erp-kpi-hint">{pendingOrdersCount} active · {completedOrdersCount} completed</span>
+          </button>
+          <button type="button" className="erp-kpi-card" onClick={() => go('customers')} style={{ cursor: 'pointer' }}>
+            <span className="erp-kpi-label">Registered Customers</span>
+            <div className="erp-kpi-val">{data.customers.length}</div>
+            <span className="erp-kpi-hint">Verified app accounts</span>
+          </button>
+          <button type="button" className="erp-kpi-card" onClick={() => go('pharmacies')} style={{ cursor: 'pointer' }}>
+            <span className="erp-kpi-label">Active Stores</span>
+            <div className="erp-kpi-val">{activeStoresCount}</div>
+            <span className="erp-kpi-hint">{data.pharmacies.length} total branches</span>
+          </button>
+          <button type="button" className="erp-kpi-card" onClick={() => go('prescriptions')} style={{ cursor: 'pointer' }}>
+            <span className="erp-kpi-label">Pending Prescriptions</span>
+            <div className="erp-kpi-val">{pendingRxCount}</div>
+            <span className="erp-kpi-hint">{data.prescriptions.length} total photo requests</span>
+          </button>
+          <button type="button" className="erp-kpi-card" onClick={() => go('medicines')} style={{ cursor: 'pointer' }}>
+            <span className="erp-kpi-label">Low Stock Alerts</span>
+            <div className="erp-kpi-val">{lowStockCount}</div>
+            <span className="erp-kpi-hint">{scopedMeds.length} SKUs in scope</span>
+          </button>
+          <button type="button" className="erp-kpi-card" onClick={() => go('medicines')} style={{ cursor: 'pointer' }}>
+            <span className="erp-kpi-label">Expiry Alerts</span>
+            <div className="erp-kpi-val">{expiredCount + soonCount}</div>
+            <span className="erp-kpi-hint">{expiredCount} expired · {soonCount} ≤ {EXPIRY_SOON_DAYS}d</span>
+          </button>
+        </div>
+      </section>
+
+      {/* OPERATIONAL ALERTS */}
+      {customerAppNotices.length || inventoryNotices.length ? (
+        <section className="grid-2">
+          {customerAppNotices.length ? (
+            <div className="card" style={{ borderLeft: '4px solid #f59e0b' }}>
+              <div className="block-head">
+                <h2>Customer App orders</h2>
+                <button className="btn-soft" type="button" onClick={() => go('orders')}>Review orders</button>
+              </div>
+              <ul className="list">
+                {customerAppNotices.slice(0, 4).map((notice) => (
+                  <li key={notice.id}>
+                    <strong>{notice.title}</strong>
+                    <div className="sub">{notice.body}</div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {inventoryNotices.length ? (
+            <div className="card" style={{ borderLeft: '4px solid #dc2626' }}>
+              <div className="block-head">
+                <h2>Stock &amp; expiry alerts</h2>
+                <button className="btn-soft" type="button" onClick={() => go('medicines')}>Open products</button>
+              </div>
+              <ul className="list">
+                {inventoryNotices.slice(0, 4).map((notice) => (
+                  <li key={notice.id}>
+                    <strong>{notice.title}</strong>
+                    <div className="sub">{notice.body}</div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
         </section>
       ) : null}
 
-      <article className="card" style={{ marginBottom: 16 }}>
-        <h2>Expiry alerts</h2>
-        <p className="sub">
-          Batches expired or expiring within {EXPIRY_SOON_DAYS} days. Store: {activeStore?.name ?? 'All stores'} · as of {new Date().toLocaleDateString()}
-        </p>
-        {expiryAlerts.length === 0 ? (
-          <div className="empty">No batches near expiry.</div>
-        ) : (
-          <div className="table-wrap table-static">
-            <table>
-              <thead><tr><th>Medicine</th><th>Batch</th><th>Stock</th><th>Expiry</th><th>Status</th></tr></thead>
-              <tbody>
-                {expiryAlerts.slice(0, 8).map((row) => (
-                  <tr key={row.id}>
-                    <td>{row.name}</td>
-                    <td>{row.batch || '-'}</td>
-                    <td>{row.stock}</td>
-                    <td>{formatExpiry(row.expiry)}</td>
-                    <td>
-                      <span className={row.state === 'expired' ? 'tag off' : 'tag on'}>
-                        {expiryLabel(row.expiry)}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </article>
-
+      {/* ANALYTICS, BRANCH PERFORMANCE & ORDER DISTRIBUTION */}
       <section className="grid-3">
         <article className="card">
-          <div className="card-label">
-            Net sales
-            {activeStoreId ? (
-              <span className="count-pill">{activeStore?.name}</span>
-            ) : (
-              <select className="select" value={store} onChange={(event) => setStore(event.target.value)} aria-label="Store">
-                <option value="all">All stores</option>
-                {data.pharmacies.map((pharmacy) => (
-                  <option key={pharmacy.id} value={pharmacy.id}>{pharmacy.name.replace('Hera ', '')}</option>
-                ))}
-              </select>
-            )}
+          <div className="block-head">
+            <div>
+              <h2>Branch performance</h2>
+              <p className="sub">{activeStoreId ? 'Active store' : `${data.locations.length} pharmacy locations`}</p>
+            </div>
+            <div className="btn-row">
+              <button className="btn-dark" type="button" onClick={() => setPayoutOpen(true)}><Wallet size={14} /> Payout</button>
+              <button className="btn-soft" type="button" onClick={() => setRestockOpen(true)}><RefreshCw size={14} /> Restock</button>
+            </div>
           </div>
-          <div className="balance-value"><CountUp value={metrics.netSales} money decimals={2} /></div>
-          <Delta value={metrics.salesDelta} note="vs last month" />
-          <div className="btn-row mt">
-            <button className="btn-dark" type="button" onClick={() => setPayoutOpen(true)}><Wallet size={15} /> Payout</button>
-            <button className="btn-soft" type="button" onClick={() => setRestockOpen(true)}><RefreshCw size={15} /> Restock</button>
-          </div>
-          <div className="wallets">
-            <header>
-              <strong>{activeStoreId ? 'This store' : 'Stores'}</strong>
-              <span>{activeStoreId ? '1 location' : `${data.locations.length} locations`}</span>
-            </header>
-            <div className="wallet-row">
-              {data.locations
-                .filter((location) => !activeStoreId || location.pharmacyId === activeStoreId)
-                .map((location) => (
+          <div className="wallet-row mt">
+            {data.locations
+              .filter((location) => !activeStoreId || location.pharmacyId === activeStoreId)
+              .map((location) => (
                 <button
                   key={location.pharmacyId}
                   className={store === location.pharmacyId ? 'wallet is-on' : 'wallet'}
@@ -227,44 +322,49 @@ export function OverviewPage() {
                   <div className={location.active ? 'tag on' : 'tag off'}>{location.active ? 'Active' : 'Inactive'}</div>
                 </button>
               ))}
+          </div>
+          <div className="mt">
+            <div className="limit-top">
+              <span>{metrics.dispensed.toLocaleString()} dispensed</span>
+              <span>Capacity {metrics.capacity.toLocaleString()}</span>
+            </div>
+            <div className="track" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} role="meter">
+              <span style={{ width: `${progress}%` }} />
             </div>
           </div>
         </article>
 
         <article className="card">
-          <div className="quad">
-            <div className="stat-tile coral lift">
-              <div className="stat-top">Today’s sales <span className="mini-ico"><ShoppingBag size={14} /></span></div>
-              <div className="stat-value"><CountUp value={metrics.ordersToday} money /></div>
-              <Delta value={metrics.ordersDelta} note="this month" />
+          <h2>Order status distribution</h2>
+          <p className="sub">Live breakdown across {scopedOrders.length} orders.</p>
+          {orderStatusBreakdown.length === 0 ? (
+            <div className="empty mt">No orders for this filter.</div>
+          ) : (
+            <div className="mt" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {orderStatusBreakdown.map(([st, count]) => {
+                const pct = Math.round((count / Math.max(1, scopedOrders.length)) * 100)
+                return (
+                  <div key={st}>
+                    <div className="limit-top" style={{ marginBottom: 4 }}>
+                      <span style={{ textTransform: 'capitalize' }}>{st.replace(/_/g, ' ')}</span>
+                      <strong>{count} ({pct}%)</strong>
+                    </div>
+                    <div className="track" style={{ height: 7 }}>
+                      <span style={{ width: `${pct}%` }} />
+                    </div>
+                  </div>
+                )
+              })}
             </div>
-            <div className="stat-tile lift">
-              <div className="stat-top">Refunds</div>
-              <div className="stat-value"><CountUp value={metrics.refunds} money /></div>
-              <Delta value={metrics.refundsDelta} note="this month" />
-            </div>
-            <div className="stat-tile lift">
-              <div className="stat-top">Prescription sales</div>
-              <div className="stat-value"><CountUp value={metrics.rxRevenue} money /></div>
-              <Delta value={metrics.rxDelta} note="this month" />
-            </div>
-            <div className="stat-tile lift">
-              <div className="stat-top">Retail sales</div>
-              <div className="stat-value"><CountUp value={metrics.retailRevenue} money /></div>
-              <Delta value={metrics.retailDelta} note="this month" />
-            </div>
-          </div>
+          )}
         </article>
 
         <article className="card">
-          <div className="card-label">
+          <div className="block-head">
             <div>
-              <h2>Performance</h2>
-              <p className="sub">Sales and returns for the selected store.</p>
+              <h2>Sales &amp; returns trend</h2>
+              <p className="sub">Selected store performance.</p>
             </div>
-          </div>
-          <div className="block-head mt">
-            <strong>Sales and returns</strong>
             <div className="legend">
               <span><i className="swatch sales" />Sales</span>
               <span><i className="swatch returns" />Returns</span>
@@ -276,18 +376,39 @@ export function OverviewPage() {
         </article>
       </section>
 
+      {/* RECENT ORDERS & EXPIRY ALERTS */}
       <section className="bottom-grid">
         <article className="card">
-          <h2>Monthly dispensing</h2>
-          <p className="sub">Filled prescriptions against this month’s capacity.</p>
-          <div className="limit-top">
-            <span>{metrics.dispensed.toLocaleString()} dispensed</span>
-            <span>{metrics.capacity.toLocaleString()}</span>
-          </div>
-          <div className="track" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} role="meter">
-            <span style={{ width: `${progress}%` }} />
-          </div>
+          <h2>Expiry alerts</h2>
+          <p className="sub">
+            Expired or expiring ≤ {EXPIRY_SOON_DAYS} days · {activeStore?.name ?? 'All stores'}
+          </p>
+          {expiryAlerts.length === 0 ? (
+            <div className="empty">No batches near expiry.</div>
+          ) : (
+            <div className="table-wrap table-static">
+              <table>
+                <thead><tr><th>Medicine</th><th>Batch</th><th>Stock</th><th>Expiry</th><th>Status</th></tr></thead>
+                <tbody>
+                  {expiryAlerts.slice(0, 8).map((row) => (
+                    <tr key={row.id}>
+                      <td>{row.name}</td>
+                      <td>{row.batch || '-'}</td>
+                      <td>{row.stock}</td>
+                      <td>{formatExpiry(row.expiry)}</td>
+                      <td>
+                        <span className={row.state === 'expired' ? 'tag off' : 'tag on'}>
+                          {expiryLabel(row.expiry)}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </article>
+
         <article className="card">
           <div className="table-head">
             <h2>Recent orders</h2>
@@ -297,7 +418,7 @@ export function OverviewPage() {
                 <input placeholder="Search" value={query} onChange={(event) => setQuery(event.target.value)} />
               </label>
               <select className="select" value={status} onChange={(event) => setStatus(event.target.value as OrderStatus | 'all')} aria-label="Filter status">
-                <option value="all">Filter</option>
+                <option value="all">All statuses</option>
                 <option value="placed">Placed</option>
                 <option value="preparing">Preparing</option>
                 <option value="ready_for_pickup">Ready pickup</option>
@@ -308,7 +429,7 @@ export function OverviewPage() {
               </select>
             </div>
           </div>
-          <OrderTable orders={orders.slice(0, 5)} onOpen={setOpenId} />
+          <OrderTable orders={orders.slice(0, 6)} onOpen={setOpenId} />
         </article>
       </section>
 
@@ -362,6 +483,6 @@ export function OverviewPage() {
           </button>
         </div>
       </Modal>
-    </>
+    </div>
   )
 }

@@ -19,6 +19,14 @@ export function money(amount: number, digits = 2) {
   return formatAppMoney(amount, digits)
 }
 
+export function formatActivityDetail(detail?: string | null) {
+  if (!detail) return '—'
+  return detail.replace(/\$\s*([0-9]+(?:\.[0-9]{1,2})?)/g, (_m, num) => {
+    const parsed = Number(num)
+    return Number.isFinite(parsed) ? money(parsed) : _m
+  })
+}
+
 export function compactMoney(amount: number) {
   return formatCompactMoney(amount)
 }
@@ -99,7 +107,10 @@ export function rxLabel(status: PrescriptionStatus) {
   return labels[status]
 }
 
-export function deltaText(value: number) {
+export function deltaText(value: number | null | undefined) {
+  if (value === null) return 'New'
+  if (value === undefined || !Number.isFinite(value)) return 'N/A'
+  if (value === 0) return '0.0%'
   const sign = value > 0 ? '+' : ''
   return `${sign}${value.toFixed(1)}%`
 }

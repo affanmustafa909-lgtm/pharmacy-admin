@@ -313,7 +313,10 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   const go = useCallback((next: PageId, search = '') => {
     setPage(next)
     const hash = buildHash(next, search, activeStoreId ?? '')
-    if (window.location.hash !== hash) history.pushState(null, '', hash)
+    if (window.location.hash !== hash) {
+      history.pushState(null, '', hash)
+      window.dispatchEvent(new Event('hashchange'))
+    }
     void reload().catch(() => undefined)
   }, [activeStoreId, reload])
 
@@ -321,7 +324,10 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     setActiveStoreId(id)
     setPage(nextPage)
     const hash = buildHash(nextPage, '', id)
-    if (window.location.hash !== hash) history.pushState(null, '', hash)
+    if (window.location.hash !== hash) {
+      history.pushState(null, '', hash)
+      window.dispatchEvent(new Event('hashchange'))
+    }
     void reload().catch(() => undefined)
   }, [reload])
 
@@ -329,7 +335,10 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     setActiveStoreId(null)
     setPage('pharmacies')
     const hash = buildHash('pharmacies')
-    if (window.location.hash !== hash) history.pushState(null, '', hash)
+    if (window.location.hash !== hash) {
+      history.pushState(null, '', hash)
+      window.dispatchEvent(new Event('hashchange'))
+    }
   }, [])
 
   useEffect(() => {

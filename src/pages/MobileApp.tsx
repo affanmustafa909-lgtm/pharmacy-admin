@@ -29,9 +29,9 @@ const FALLBACK_CONFIG: MobileConfig = {
     { id: 'credit', type: 'credit_card', label: 'Credit Card', detail: 'TEST MODE' },
   ],
   aiMessages: [
-    { id: 'm1', role: 'assistant', text: "Hi — I'm Hera AI. Ask me about medicines, side effects, or what to take for common symptoms." },
-    { id: 'm2', role: 'user', text: 'I have a mild headache and fever. What should I take?' },
-    { id: 'm3', role: 'assistant', text: 'For mild headache and fever, Yakapsule 500mg is commonly recommended.' },
+    { id: 'm1', role: 'assistant', text: "Hi — I'm Hera AI shopping help. I can help with catalog search and order questions. I cannot diagnose, prescribe, or suggest dosages." },
+    { id: 'm2', role: 'user', text: 'Can you find calcium supplements in this pharmacy?' },
+    { id: 'm3', role: 'assistant', text: "I can search this pharmacy's catalog for matching products. For medical advice, dosages, or side effects, please use Pharmacist Chat or speak with a doctor." },
   ],
   tracking: {
     riderName: 'Your rider',
@@ -148,7 +148,7 @@ export function MobileAppPage() {
     <>
       <div className="page-head">
         <div>
-          <h1>Mobile app</h1>
+          <h1>Mobile App Configuration</h1>
           <p className="sub">Manage what customers see in the Hera app: home, checkout helpers, promos, AI copy, and reminders.</p>
         </div>
         <button className="btn-dark" type="button" disabled={saving} onClick={() => void saveConfig()}>
