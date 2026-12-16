@@ -163,6 +163,7 @@ type EditStoreForm = {
   openUntil: string
   phone: string
   pharmacist: string
+  pharmacistUserId: string
   mapLat: string
   mapLng: string
   status: StoreStatus
@@ -181,6 +182,7 @@ function emptyEditForm(): EditStoreForm {
     openUntil: '9:00 PM',
     phone: '',
     pharmacist: '',
+    pharmacistUserId: '',
     mapLat: '',
     mapLng: '',
     status: 'draft',
@@ -200,6 +202,7 @@ function editFormFromStore(store: PharmacyLocation): EditStoreForm {
     openUntil: store.openUntil ?? '9:00 PM',
     phone: store.phone ?? '',
     pharmacist: store.pharmacist ?? '',
+    pharmacistUserId: (store as PharmacyLocation & { pharmacistUserId?: string | null }).pharmacistUserId ?? '',
     mapLat: store.mapLat != null ? String(store.mapLat) : '',
     mapLng: store.mapLng != null ? String(store.mapLng) : '',
     status: store.status ?? 'active',
@@ -304,6 +307,32 @@ export function PharmaciesPage() {
   >({})
   const [closedDays, setClosedDays] = useState<string[]>([])
   const [holidayHoursText, setHolidayHoursText] = useState('[]')
+  const [holidayDate, setHolidayDate] = useState('')
+  const [holidayClosed, setHolidayClosed] = useState(true)
+  const [holidayOpen, setHolidayOpen] = useState('10:00')
+  const [holidayClose, setHolidayClose] = useState('16:00')
+  const [showRawHolidayJson, setShowRawHolidayJson] = useState(false)
+  const [storeTeam, setStoreTeam] = useState<Array<{ userId: string; name: string; email: string; deskRole: string }>>([])
+
+  useEffect(() => {
+    if (!editStoreId) {
+      setStoreTeam([])
+      return
+    }
+    let cancelled = false
+    apiFetch(`/admin/stores/${encodeURIComponent(editStoreId)}/team`)
+      .then((res) => {
+        if (cancelled) return
+        const members = ((res as { members?: Array<{ userId: string; name: string; email: string; deskRole: string }> }).members) ?? []
+        setStoreTeam(members.filter((m) => ['PHARMACIST', 'STORE_MANAGER', 'OWNER'].includes(m.deskRole)))
+      })
+      .catch(() => {
+        if (!cancelled) setStoreTeam([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [editStoreId])
 
   useEffect(() => {
     if (!activeStore) return
@@ -543,6 +572,7 @@ export function PharmaciesPage() {
         country,
         phone: editForm.phone.trim(),
         pharmacist: editForm.pharmacist.trim(),
+        pharmacistUserId: editForm.pharmacistUserId.trim() || null,
         openUntil,
         deliveryCities,
         mapLat,
@@ -655,6 +685,29 @@ export function PharmaciesPage() {
           />
         </label>
       </div>
+
+      <label className="field">
+        Linked pharmacist user account
+        <select
+          value={editForm.pharmacistUserId}
+          onChange={(event) => {
+            const uid = event.target.value
+            const found = storeTeam.find((m) => m.userId === uid)
+            setEditForm({
+              ...editForm,
+              pharmacistUserId: uid,
+              pharmacist: found ? found.name : editForm.pharmacist,
+            })
+          }}
+        >
+          <option value="">Not linked (display name only)</option>
+          {storeTeam.map((m) => (
+            <option key={m.userId} value={m.userId}>
+              {m.name} ({m.deskRole}) · {m.email}
+            </option>
+          ))}
+        </select>
+      </label>
 
       {editPhoneIssue ? (
         <p className="sub" style={{ color: 'var(--danger, #c2410c)' }}>
@@ -1641,19 +1694,105 @@ export function PharmaciesPage() {
                 )
               })}
 
-              <label className="field mt">
-                Holiday hours (JSON)
-                <textarea
-                  rows={5}
-                  value={holidayHoursText}
-                  onChange={(event) => setHolidayHoursText(event.target.value)}
-                  placeholder={'[{"date":"2026-12-25","closed":true}]'}
-                />
-              </label>
-              <p className="sub">
-                Closed holiday: {`[{"date":"2026-12-25","closed":true}]`}
-                {' '}Special hours: {`[{"date":"2026-12-25","open":"10:00","close":"16:00"}]`}
-              </p>
+              <div className="mt" style={{ paddingTop: 12, borderTop: '1px solid var(--line)' }}>
+                <div className="block-head" style={{ marginBottom: 8 }}>
+                  <strong>Holiday Calendar</strong>
+                  <button
+                    type="button"
+                    className="btn-soft"
+                    onClick={() => setShowRawHolidayJson((v) => !v)}
+                  >
+                    {showRawHolidayJson ? 'Hide raw JSON' : 'Edit raw JSON'}
+                  </button>
+                </div>
+
+                {(() => {
+                  let parsedHolidays: Array<{ date: string; closed?: boolean; open?: string; close?: string }> = []
+                  try {
+                    const raw = JSON.parse(holidayHoursText)
+                    if (Array.isArray(raw)) parsedHolidays = raw
+                  } catch {
+                    parsedHolidays = []
+                  }
+                  const syncHolidays = (next: typeof parsedHolidays) => {
+                    setHolidayHoursText(JSON.stringify(next, null, 2))
+                  }
+                  return (
+                    <>
+                      <div className="inline-actions" style={{ flexWrap: 'wrap', gap: 8, alignItems: 'flex-end' }}>
+                        <label className="field" style={{ minWidth: 145 }}>
+                          Holiday date
+                          <input type="date" value={holidayDate} onChange={(e) => setHolidayDate(e.target.value)} />
+                        </label>
+                        <label className="field" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 6, paddingBottom: 8 }}>
+                          <input type="checkbox" checked={holidayClosed} onChange={(e) => setHolidayClosed(e.target.checked)} />
+                          Closed all day
+                        </label>
+                        {!holidayClosed ? (
+                          <>
+                            <label className="field" style={{ width: 110 }}>
+                              Open
+                              <input type="time" value={holidayOpen} onChange={(e) => setHolidayOpen(e.target.value)} />
+                            </label>
+                            <label className="field" style={{ width: 110 }}>
+                              Close
+                              <input type="time" value={holidayClose} onChange={(e) => setHolidayClose(e.target.value)} />
+                            </label>
+                          </>
+                        ) : null}
+                        <button
+                          type="button"
+                          className="btn-soft"
+                          onClick={() => {
+                            if (!holidayDate) return notify('Choose a holiday date first')
+                            const entry = holidayClosed
+                              ? { date: holidayDate, closed: true }
+                              : { date: holidayDate, open: holidayOpen || '10:00', close: holidayClose || '16:00' }
+                            const filtered = parsedHolidays.filter((h) => h.date !== holidayDate)
+                            syncHolidays([...filtered, entry].sort((a, b) => a.date.localeCompare(b.date)))
+                            setHolidayDate('')
+                          }}
+                        >
+                          Add holiday
+                        </button>
+                      </div>
+
+                      {parsedHolidays.length > 0 ? (
+                        <div className="mt" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                          {parsedHolidays.map((h) => (
+                            <div key={h.date} className="profile-stat">
+                              <span>
+                                <strong>{h.date}</strong> · {h.closed ? 'Closed all day' : `Special hours ${h.open ?? '—'}–${h.close ?? '—'}`}
+                              </span>
+                              <button
+                                type="button"
+                                className="btn-soft"
+                                onClick={() => syncHolidays(parsedHolidays.filter((x) => x.date !== h.date))}
+                              >
+                                Remove
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="sub mt">No holiday overrides added yet.</p>
+                      )}
+
+                      {showRawHolidayJson ? (
+                        <label className="field mt">
+                          Holiday hours (JSON)
+                          <textarea
+                            rows={4}
+                            value={holidayHoursText}
+                            onChange={(event) => setHolidayHoursText(event.target.value)}
+                            placeholder={'[{"date":"2026-12-25","closed":true}]'}
+                          />
+                        </label>
+                      ) : null}
+                    </>
+                  )
+                })()}
+              </div>
 
               <div className="modal-actions">
                 <button

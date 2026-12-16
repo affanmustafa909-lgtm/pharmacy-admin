@@ -3,7 +3,7 @@ import { Mail, Shield, UserMinus, UserPlus } from 'lucide-react'
 import { Modal } from '../components/Modal'
 import { Toggle } from '../components/Toggle'
 import { useDashboard } from '../context/DashboardContext'
-import { deskRoleLabel, formatWhen } from '../lib/format'
+import { deskRoleLabel, formatWhen, money } from '../lib/format'
 import { apiFetch } from '../services/http'
 import type { DeskRole, StaffInvite, TeamMember } from '../types'
 
@@ -32,6 +32,40 @@ export function TeamAccessPage() {
   const [editRefund, setEditRefund] = useState(false)
   const [editVerifyMedicines, setEditVerifyMedicines] = useState(false)
   const [editModerateReviews, setEditModerateReviews] = useState(false)
+  const [workforce, setWorkforce] = useState<{
+    summary: {
+      totalStaff: number
+      totalShifts: number
+      openShifts: number
+      totalRxProcessed: number
+      pendingRxCount: number
+      totalRiders: number
+      totalDeliveries: number
+      cancelledDeliveries: number
+      totalAuditEvents: number
+    }
+    shifts: Array<{ key: string; staffName: string; storeName: string; shiftCount: number; openCount: number; openingTotal: number; varianceTotal: number }>
+    pharmacistWorkload: Array<{ reviewer: string; reviewedCount: number; approvedCount: number; rejectedCount: number; avgReviewMinutes: number | null }>
+    riderPerformance: Array<{ riderId: string; name: string; storeName: string; assignedCount: number; deliveredCount: number; cancelledCount: number; completionRate: number | null; codCollectedTotal: number; codReconciledTotal: number }>
+    branchWorkforce: Array<{ storeId: string; storeCode: string; storeName: string; staffCount: number; shiftsCount: number; ridersCount: number; deliveredCount: number }>
+    recentAudit: Array<{ id: string; actorName: string; actorRole: string; storeName: string; action: string; detail: string; createdAt: string }>
+  } | null>(null)
+  const [wfTab, setWfTab] = useState<'shifts' | 'pharmacists' | 'riders' | 'branches' | 'audit'>('shifts')
+
+  useEffect(() => {
+    if (!targetStoreId) return
+    let cancelled = false
+    apiFetch(`/admin/erp/intelligence/workforce?days=30&storeId=${encodeURIComponent(targetStoreId)}`)
+      .then((res) => {
+        if (!cancelled) setWorkforce(res as typeof workforce)
+      })
+      .catch(() => {
+        if (!cancelled) setWorkforce(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [targetStoreId])
 
   useEffect(() => {
     if (!activeStoreId && isOwner && !selectedStoreId && pharmacies[0]?.id) {
@@ -220,6 +254,159 @@ export function TeamAccessPage() {
           </article>
         </section>
       )}
+
+      {workforce ? (
+        <section className="card mt">
+          <div className="block-head" style={{ flexWrap: 'wrap', gap: 8 }}>
+            <div>
+              <h2>Workforce &amp; Staff Performance (30D)</h2>
+              <p className="sub">Shifts, pharmacist prescription review throughput, rider deliveries, and audit activity.</p>
+            </div>
+          </div>
+
+          <div className="erp-kpi-grid mt">
+            <div className="erp-kpi-card">
+              <span className="erp-kpi-label">Assigned Staff</span>
+              <div className="erp-kpi-val">{workforce.summary.totalStaff}</div>
+            </div>
+            <div className="erp-kpi-card">
+              <span className="erp-kpi-label">Cash Shifts</span>
+              <div className="erp-kpi-val">{workforce.summary.totalShifts}</div>
+              <span className="erp-kpi-hint">{workforce.summary.openShifts} currently open</span>
+            </div>
+            <div className="erp-kpi-card">
+              <span className="erp-kpi-label">Rx Processed</span>
+              <div className="erp-kpi-val">{workforce.summary.totalRxProcessed}</div>
+              <span className="erp-kpi-hint">{workforce.summary.pendingRxCount} pending</span>
+            </div>
+            <div className="erp-kpi-card">
+              <span className="erp-kpi-label">Rider Deliveries</span>
+              <div className="erp-kpi-val">{workforce.summary.totalDeliveries}</div>
+              <span className="erp-kpi-hint">{workforce.summary.cancelledDeliveries} cancelled</span>
+            </div>
+            <div className="erp-kpi-card">
+              <span className="erp-kpi-label">Audit Events</span>
+              <div className="erp-kpi-val">{workforce.summary.totalAuditEvents}</div>
+              <span className="erp-kpi-hint">Period total · recent list shows latest 40</span>
+            </div>
+          </div>
+
+          <div className="btn-row mt" style={{ flexWrap: 'wrap', gap: 6 }}>
+            {([
+              ['shifts', 'Shifts & Cash'],
+              ['pharmacists', 'Pharmacist Workload'],
+              ['riders', 'Rider Performance'],
+              ['branches', 'Branch Comparison'],
+              ['audit', 'Recent Activity'],
+            ] as const).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                className={wfTab === id ? 'chip is-on' : 'chip'}
+                onClick={() => setWfTab(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {wfTab === 'shifts' ? (
+            !workforce.shifts.length ? <div className="empty mt">No cash shifts recorded in the last 30 days.</div> : (
+              <div className="table-wrap table-static mt">
+                <table>
+                  <thead><tr><th>Staff</th><th>Branch</th><th>Shifts</th><th>Open</th><th>Opening Total</th><th>Variance</th></tr></thead>
+                  <tbody>
+                    {workforce.shifts.map((s) => (
+                      <tr key={s.key}>
+                        <td><strong>{s.staffName}</strong></td>
+                        <td>{s.storeName}</td>
+                        <td>{s.shiftCount}</td>
+                        <td>{s.openCount}</td>
+                        <td>{money(s.openingTotal)}</td>
+                        <td>{money(s.varianceTotal)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )
+          ) : wfTab === 'pharmacists' ? (
+            !workforce.pharmacistWorkload.length ? <div className="empty mt">No reviewed prescriptions in the last 30 days.</div> : (
+              <div className="table-wrap table-static mt">
+                <table>
+                  <thead><tr><th>Pharmacist</th><th>Reviewed</th><th>Approved</th><th>Rejected</th><th>Avg Turnaround</th></tr></thead>
+                  <tbody>
+                    {workforce.pharmacistWorkload.map((p) => (
+                      <tr key={p.reviewer}>
+                        <td><strong>{p.reviewer}</strong></td>
+                        <td>{p.reviewedCount}</td>
+                        <td>{p.approvedCount}</td>
+                        <td>{p.rejectedCount}</td>
+                        <td>{p.avgReviewMinutes !== null ? `${p.avgReviewMinutes} min` : '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )
+          ) : wfTab === 'riders' ? (
+            !workforce.riderPerformance.length ? <div className="empty mt">No rider assignments in the last 30 days.</div> : (
+              <div className="table-wrap table-static mt">
+                <table>
+                  <thead><tr><th>Rider</th><th>Assigned</th><th>Delivered</th><th>Cancelled</th><th>Completion</th><th>COD Collected / Reconciled</th></tr></thead>
+                  <tbody>
+                    {workforce.riderPerformance.map((r) => (
+                      <tr key={r.riderId}>
+                        <td><strong>{r.name}</strong><div className="sub">{r.storeName}</div></td>
+                        <td>{r.assignedCount}</td>
+                        <td>{r.deliveredCount}</td>
+                        <td>{r.cancelledCount}</td>
+                        <td>{r.completionRate !== null ? `${r.completionRate}%` : '—'}</td>
+                        <td>{money(r.codCollectedTotal)} / {money(r.codReconciledTotal)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )
+          ) : wfTab === 'branches' ? (
+            <div className="table-wrap table-static mt">
+              <table>
+                <thead><tr><th>Branch</th><th>Staff</th><th>Shifts</th><th>Riders</th><th>Delivered</th></tr></thead>
+                <tbody>
+                  {workforce.branchWorkforce.map((b) => (
+                    <tr key={b.storeId}>
+                      <td><strong>{b.storeCode}</strong> · {b.storeName}</td>
+                      <td>{b.staffCount}</td>
+                      <td>{b.shiftsCount}</td>
+                      <td>{b.ridersCount}</td>
+                      <td>{b.deliveredCount}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            !workforce.recentAudit.length ? <div className="empty mt">No audit events recorded in the last 30 days.</div> : (
+              <div className="table-wrap table-static mt">
+                <table>
+                  <thead><tr><th>Actor</th><th>Action</th><th>Detail</th><th>When</th></tr></thead>
+                  <tbody>
+                    {workforce.recentAudit.slice(0, 20).map((a) => (
+                      <tr key={a.id}>
+                        <td><strong>{a.actorName}</strong><div className="sub">{a.actorRole}</div></td>
+                        <td>{a.action}</td>
+                        <td>{a.detail || '—'}</td>
+                        <td>{formatWhen(a.createdAt)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )
+          )}
+        </section>
+      ) : null}
 
       <Modal open={inviteOpen} title="Invite team member" subtitle="They receive an email to join this store desk." onClose={() => setInviteOpen(false)}>
         <label className="field">Email

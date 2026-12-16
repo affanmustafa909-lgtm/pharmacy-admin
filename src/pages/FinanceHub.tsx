@@ -75,6 +75,200 @@ function reqId(prefix: string) {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
 }
 
+
+function FinancialIntelligencePanel({
+  finIntel,
+  intelDays,
+  onDaysChange,
+}: {
+  finIntel: {
+    summary: {
+      orderRevenue: number
+      expensesTotal: number
+      supplierPaymentsTotal: number
+      cashInflow: number
+      cashOutflow: number
+      netCashFlow: number
+      receivablesOpen: number
+      payablesOpen: number
+      codCollected: number
+      codReconciled: number
+      codPendingReconciliation: number
+      recordedCogs: number
+      recordedGrossProfit: number | null
+      cogsAvailable: boolean
+    }
+    cashFlowTrend: Array<{ date: string; inflow: number; outflow: number; net: number }>
+    paymentBreakdown: Array<{ method: string; count: number; total: number; paidTotal: number; unpaidTotal: number }>
+    branchPerformance: Array<{
+      storeId: string
+      storeCode: string
+      storeName: string
+      revenue: number
+      expenses: number
+      netContribution: number
+      unpaidOrders: number
+      codPending: number
+    }>
+  }
+  intelDays: 7 | 30 | 90
+  onDaysChange: (days: 7 | 30 | 90) => void
+}) {
+  return (
+    <div className="card">
+      <div className="block-head" style={{ flexWrap: 'wrap', gap: 8 }}>
+        <div>
+          <h2>Financial Intelligence ({intelDays}D)</h2>
+          <p className="sub">Real cash flow, COD reconciliation, payment mix, and branch contribution.</p>
+        </div>
+        <div className="btn-row">
+          {([7, 30, 90] as const).map((d) => (
+            <button
+              key={d}
+              type="button"
+              className={intelDays === d ? 'chip is-on' : 'chip'}
+              onClick={() => onDaysChange(d)}
+            >
+              {d}D
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="erp-kpi-grid mt">
+        <div className="erp-kpi-card">
+          <span className="erp-kpi-label">Cash Inflow ({intelDays}D)</span>
+          <div className="erp-kpi-val">{money(finIntel.summary.cashInflow)}</div>
+          <span className="erp-kpi-hint">Paid order receipts</span>
+        </div>
+        <div className="erp-kpi-card">
+          <span className="erp-kpi-label">Cash Outflow ({intelDays}D)</span>
+          <div className="erp-kpi-val">{money(finIntel.summary.cashOutflow)}</div>
+          <span className="erp-kpi-hint">Expenses + supplier payments</span>
+        </div>
+        <div className="erp-kpi-card">
+          <span className="erp-kpi-label">Net Cash Flow</span>
+          <div className="erp-kpi-val">{money(finIntel.summary.netCashFlow)}</div>
+        </div>
+        <div className="erp-kpi-card">
+          <span className="erp-kpi-label">Receivables Open</span>
+          <div className="erp-kpi-val">{money(finIntel.summary.receivablesOpen)}</div>
+          <span className="erp-kpi-hint">Unpaid order balances</span>
+        </div>
+        <div className="erp-kpi-card">
+          <span className="erp-kpi-label">Payables Open</span>
+          <div className="erp-kpi-val">{money(finIntel.summary.payablesOpen)}</div>
+          <span className="erp-kpi-hint">Supplier invoices outstanding</span>
+        </div>
+        <div className="erp-kpi-card">
+          <span className="erp-kpi-label">COD Reconciled</span>
+          <div className="erp-kpi-val">{money(finIntel.summary.codReconciled)}</div>
+          <span className="erp-kpi-hint">Pending: {money(finIntel.summary.codPendingReconciliation)}</span>
+        </div>
+        <div className="erp-kpi-card">
+          <span className="erp-kpi-label">Gross Profit (COGS)</span>
+          <div className="erp-kpi-val">
+            {finIntel.summary.cogsAvailable && finIntel.summary.recordedGrossProfit !== null
+              ? money(finIntel.summary.recordedGrossProfit)
+              : 'Not recorded'}
+          </div>
+          <span className="erp-kpi-hint">
+            {finIntel.summary.cogsAvailable
+              ? `COGS: ${money(finIntel.summary.recordedCogs)}`
+              : 'COGS not posted yet (revenue not shown as profit)'}
+          </span>
+        </div>
+      </div>
+
+      <div className="mt">
+        <h3>Cash Flow Trend</h3>
+        {finIntel.cashFlowTrend.length === 0 ? (
+          <div className="empty mt">No cash-flow days in this window.</div>
+        ) : (
+          <div className="table-wrap table-static mt">
+            <table>
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Inflow</th>
+                  <th>Outflow</th>
+                  <th>Net</th>
+                </tr>
+              </thead>
+              <tbody>
+                {finIntel.cashFlowTrend.map((row) => (
+                  <tr key={row.date}>
+                    <td>{row.date}</td>
+                    <td>{money(row.inflow)}</td>
+                    <td>{money(row.outflow)}</td>
+                    <td><strong>{money(row.net)}</strong></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      <div className="grid-2 mt">
+        <div>
+          <h3>Payment Method Breakdown</h3>
+          {finIntel.paymentBreakdown.length === 0 ? (
+            <div className="empty mt">No orders in this window.</div>
+          ) : (
+            <div className="mt" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {finIntel.paymentBreakdown.map((pm) => {
+                const pct = finIntel.summary.orderRevenue > 0
+                  ? Math.round((pm.total / finIntel.summary.orderRevenue) * 100)
+                  : 0
+                return (
+                  <div key={pm.method}>
+                    <div className="limit-top">
+                      <span>{pm.method} ({pm.count})</span>
+                      <strong>{money(pm.total)} · Paid {money(pm.paidTotal)}</strong>
+                    </div>
+                    <div className="track">
+                      <span style={{ width: `${Math.max(4, pct)}%`, background: 'var(--teal)' }} />
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </div>
+
+        <div>
+          <h3>Branch Financial Performance</h3>
+          <div className="table-wrap table-static mt">
+            <table>
+              <thead>
+                <tr>
+                  <th>Branch</th>
+                  <th>Revenue</th>
+                  <th>Expenses</th>
+                  <th>Net</th>
+                  <th>Unpaid</th>
+                </tr>
+              </thead>
+              <tbody>
+                {finIntel.branchPerformance.map((bp) => (
+                  <tr key={bp.storeId}>
+                    <td><strong>{bp.storeCode}</strong></td>
+                    <td>{money(bp.revenue)}</td>
+                    <td>{money(bp.expenses)}</td>
+                    <td><strong>{money(bp.netContribution)}</strong></td>
+                    <td>{bp.unpaidOrders}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export function FinanceWorkspace({ defaultTab }: { defaultTab: FinanceTab }) {
   const { snapshot, activeStoreId, go, notify } = useDashboard()
   const stores = snapshot?.pharmacies ?? []
@@ -88,7 +282,56 @@ export function FinanceWorkspace({ defaultTab }: { defaultTab: FinanceTab }) {
 
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
+  const [intelDays, setIntelDays] = useState<7 | 30 | 90>(30)
+  const [finIntel, setFinIntel] = useState<{
+    summary: {
+      orderRevenue: number
+      expensesTotal: number
+      supplierPaymentsTotal: number
+      cashInflow: number
+      cashOutflow: number
+      netCashFlow: number
+      receivablesOpen: number
+      payablesOpen: number
+      codCollected: number
+      codReconciled: number
+      codPendingReconciliation: number
+      recordedCogs: number
+      recordedGrossProfit: number | null
+      cogsAvailable: boolean
+    }
+    cashFlowTrend: Array<{ date: string; inflow: number; outflow: number; net: number }>
+    paymentBreakdown: Array<{ method: string; count: number; total: number; paidTotal: number; unpaidTotal: number }>
+    branchPerformance: Array<{
+      storeId: string
+      storeCode: string
+      storeName: string
+      revenue: number
+      expenses: number
+      netContribution: number
+      unpaidOrders: number
+      codPending: number
+    }>
+  } | null>(null)
   const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    // Fetch for Hub/Cash/Bank tabs that reuse the same intelligence panel.
+    if (tab !== 'hub' && tab !== 'cash' && tab !== 'bank') return
+    let cancelled = false
+    const params = new URLSearchParams({ days: String(intelDays) })
+    if (effectiveStoreId) params.set('storeId', effectiveStoreId)
+    apiFetch(`/admin/erp/intelligence/finance?${params.toString()}`)
+      .then((res) => {
+        if (!cancelled) setFinIntel(res as typeof finIntel)
+      })
+      .catch(() => {
+        if (!cancelled) setFinIntel(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [effectiveStoreId, intelDays, tab])
 
   // Hub state
   const [hubData, setHubData] = useState<{
@@ -816,6 +1059,10 @@ export function FinanceWorkspace({ defaultTab }: { defaultTab: FinanceTab }) {
               </div>
             )}
           </div>
+
+          {finIntel ? (
+            <FinancialIntelligencePanel finIntel={finIntel} intelDays={intelDays} onDaysChange={setIntelDays} />
+          ) : null}
         </>
       ) : null}
 
@@ -903,6 +1150,10 @@ export function FinanceWorkspace({ defaultTab }: { defaultTab: FinanceTab }) {
               </div>
             )}
           </div>
+
+          {finIntel ? (
+            <FinancialIntelligencePanel finIntel={finIntel} intelDays={intelDays} onDaysChange={setIntelDays} />
+          ) : null}
         </>
       ) : null}
 
@@ -978,6 +1229,10 @@ export function FinanceWorkspace({ defaultTab }: { defaultTab: FinanceTab }) {
               </div>
             )}
           </div>
+
+          {finIntel ? (
+            <FinancialIntelligencePanel finIntel={finIntel} intelDays={intelDays} onDaysChange={setIntelDays} />
+          ) : null}
         </>
       ) : null}
 

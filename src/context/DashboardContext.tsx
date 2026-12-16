@@ -137,8 +137,9 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
 
   const visiblePharmacies = useMemo(() => {
     if (!snapshot) return []
+    if (snapshot.admin.roleKey === 'ADMIN') return snapshot.pharmacies
     const assigned = snapshot.admin.assignedStoreIds
-    if (!assigned?.length || snapshot.admin.roleKey === 'ADMIN') return snapshot.pharmacies
+    if (!assigned?.length) return []
     return snapshot.pharmacies.filter((item) => assigned.includes(item.id))
   }, [snapshot])
 
@@ -332,6 +333,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   }, [reload])
 
   const exitStore = useCallback(() => {
+    if (snapshot?.admin.roleKey !== 'ADMIN') return
     setActiveStoreId(null)
     setPage('pharmacies')
     const hash = buildHash('pharmacies')
@@ -339,10 +341,29 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       history.pushState(null, '', hash)
       window.dispatchEvent(new Event('hashchange'))
     }
-  }, [])
+  }, [snapshot?.admin.roleKey])
 
   useEffect(() => {
-    if (!filteredSnapshot || activeStoreId || autoStoreRef.current) return
+    if (!filteredSnapshot) return
+    const isSuperAdmin = filteredSnapshot.admin.roleKey === 'ADMIN'
+    if (!isSuperAdmin) {
+      if (visiblePharmacies.length === 0) {
+        if (activeStoreId !== null) setActiveStoreId(null)
+        return
+      }
+      const isValidActive = activeStoreId && visiblePharmacies.some((item) => item.id === activeStoreId)
+      if (!isValidActive) {
+        const id = visiblePharmacies[0].id
+        autoStoreRef.current = true
+        setActiveStoreId(id)
+        const nextPage = pageFromHash()
+        setPage(nextPage)
+        const hash = buildHash(nextPage, '', id)
+        if (window.location.hash !== hash) history.replaceState(null, '', hash)
+      }
+      return
+    }
+    if (activeStoreId || autoStoreRef.current) return
     const assigned = filteredSnapshot.admin.assignedStoreIds
     if (assigned?.length === 1 && filteredSnapshot.pharmacies.some((item) => item.id === assigned[0])) {
       autoStoreRef.current = true
@@ -353,7 +374,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       const hash = buildHash(nextPage, '', id)
       if (window.location.hash !== hash) history.replaceState(null, '', hash)
     }
-  }, [filteredSnapshot, activeStoreId])
+  }, [filteredSnapshot, visiblePharmacies, activeStoreId])
 
   const run = useCallback(
     async (task: (client: PharmacyAdminApi) => Promise<void>, success: string) => {

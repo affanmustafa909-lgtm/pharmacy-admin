@@ -66,6 +66,7 @@ const RemindersPage = lazy(() => import('../pages/Reminders').then((m) => ({ def
 const ReportsPage = lazy(() => import('../pages/Reports').then((m) => ({ default: m.ReportsPage })))
 const ReviewsPage = lazy(() => import('../pages/Reviews').then((m) => ({ default: m.ReviewsPage })))
 const RidersPage = lazy(() => import('../pages/Riders').then((m) => ({ default: m.RidersPage })))
+const RiderDutyPage = lazy(() => import('../pages/RiderDuty').then((m) => ({ default: m.RiderDutyPage })))
 const SalesReturnsPage = lazy(() => import('../pages/SalesReturns').then((m) => ({ default: m.SalesReturnsPage })))
 const ScannerPage = lazy(() => import('../pages/Scanner').then((m) => ({ default: m.ScannerPage })))
 const SettingsPage = lazy(() => import('../pages/Settings').then((m) => ({ default: m.SettingsPage })))
@@ -85,6 +86,7 @@ const PAGES: Record<PageId, ComponentType> = {
   customers: CustomersPage,
   pharmacies: PharmaciesPage,
   riders: RidersPage,
+  'rider-duty': RiderDutyPage,
   team: TeamAccessPage,
   parallel: ParallelPage,
   reminders: RemindersPage,
@@ -194,7 +196,33 @@ export function Shell() {
   } = dash
 
   const inStore = Boolean(activeStoreId && activeStore)
-  const isOwner = snapshot?.admin.roleKey === 'ADMIN' || snapshot?.admin.deskRole === 'OWNER'
+  const isSuperAdmin = snapshot?.admin.roleKey === 'ADMIN'
+  const canSwitchBranches = isSuperAdmin || (snapshot?.pharmacies.length ?? 0) > 1
+  const SUPER_ADMIN_ONLY_PAGES = new Set<PageId>([
+    'pharmacies',
+    'companies',
+    'accounting-hub',
+    'journal-vouchers',
+    'chart-of-accounts',
+    'pl-tb-bs',
+    'tax-reports',
+    'mobile',
+    'audit',
+    'settings',
+  ])
+  const [storeLoginMode, setStoreLoginMode] = useState<boolean>(() =>
+    typeof window !== 'undefined' &&
+    (window.location.hash.startsWith('#store-login') || window.location.pathname === '/store-login'),
+  )
+
+  useEffect(() => {
+    if (!signedIn || !storeLoginMode || !snapshot || activeStoreId) return
+    const target = snapshot.pharmacies.find((p) => p.status === 'active') ?? snapshot.pharmacies[0]
+    if (target) {
+      openStore(target.id, 'overview')
+      setStoreLoginMode(false)
+    }
+  }, [activeStoreId, openStore, signedIn, snapshot, storeLoginMode])
 
   useEffect(() => {
     const onOnline = () => setOnline(true)
@@ -335,9 +363,13 @@ export function Shell() {
               void signIn(email.trim(), password).finally(() => setSigningIn(false))
             }}
           >
-            <p className="signed-card-kicker">Admin access</p>
-            <h2>Sign in</h2>
-            <p className="signed-card-sub">Pharmacy leads and store staff use their Hera account.</p>
+            <p className="signed-card-kicker">{storeLoginMode ? 'Store Portal access' : 'Admin access'}</p>
+            <h2>{storeLoginMode ? 'Store Portal Sign In' : 'Sign in'}</h2>
+            <p className="signed-card-sub">
+              {storeLoginMode
+                ? 'Sign in with your store staff or manager account to open your pharmacy workspace.'
+                : 'Pharmacy leads and store staff use their Hera account.'}
+            </p>
             <label className="field signed-field">
               <span>Email</span>
               <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="username" placeholder="you@hera.care" />
@@ -347,9 +379,21 @@ export function Shell() {
               <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" placeholder="••••••••" />
             </label>
             <button className="signed-submit" type="submit" disabled={signingIn}>
-              {signingIn ? 'Signing in…' : 'Continue to ERP'}
+              {signingIn ? 'Signing in…' : storeLoginMode ? 'Open Store Workspace' : 'Continue to ERP'}
             </button>
             <p className="signed-hint">Use your Hera admin or store staff account.</p>
+            <button
+              type="button"
+              className="btn-soft mt"
+              style={{ width: '100%' }}
+              onClick={() => {
+                const next = !storeLoginMode
+                setStoreLoginMode(next)
+                window.location.hash = next ? '#store-login' : '#overview'
+              }}
+            >
+              {storeLoginMode ? 'Switch to Admin ERP login' : 'Open Store Portal login (#store-login)'}
+            </button>
           </form>
         </div>
         <div className="toast-wrap" aria-live="polite">
@@ -466,10 +510,10 @@ export function Shell() {
           >
             <Search size={16} />
             <span>Find by Code</span>
-          </button>
+            </button>
 
-          <button
-            type="button"
+            <button
+              type="button"
             className={`erp-nav-top ${viewMode === 'modules' ? 'active' : ''}`}
             onClick={openModulesView}
           >
@@ -477,20 +521,22 @@ export function Shell() {
             <span>All Modules</span>
           </button>
 
-          <button
-            type="button"
-            className={`erp-nav-top ${viewMode === 'page' && page === 'pharmacies' ? 'active' : ''}`}
-            onClick={() => navigateToPage('pharmacies', 'branches')}
-          >
-            <Building2 size={16} />
-            <span>Pharmacies</span>
-          </button>
+          {isSuperAdmin ? (
+            <button
+              type="button"
+              className={`erp-nav-top ${viewMode === 'page' && page === 'pharmacies' ? 'active' : ''}`}
+              onClick={() => navigateToPage('pharmacies', 'branches')}
+            >
+              <Building2 size={16} />
+              <span>Pharmacies</span>
+            </button>
+          ) : null}
 
           <div className="erp-nav-divider" />
 
           {/* Expandable parent groups & nested submenus */}
-          {ERP_SIDEBAR_GROUPS.filter((g) => !g.ownerOnly || isOwner).map((group) => {
-            const visibleItems = group.items.filter((i) => !i.ownerOnly || isOwner)
+          {ERP_SIDEBAR_GROUPS.filter((g) => !g.ownerOnly || isSuperAdmin).map((group) => {
+            const visibleItems = group.items.filter((i) => !i.ownerOnly || isSuperAdmin)
             const isExpanded = Boolean(expandedGroups[group.id])
             const GroupIcon = GROUP_ICONS[group.id] || SlidersHorizontal
             const hasActiveChild = visibleItems.some(
@@ -500,7 +546,7 @@ export function Shell() {
                   (viewMode === 'unavailable' && unavailableItem?.id === item.id)),
             )
 
-            return (
+              return (
               <div key={group.id} className={`erp-nav-group ${hasActiveChild ? 'has-active' : ''}`}>
                 <button
                   type="button"
@@ -525,19 +571,19 @@ export function Shell() {
                         activeSubId === item.id &&
                         ((viewMode === 'page' && item.page === page) ||
                           (viewMode === 'unavailable' && unavailableItem?.id === item.id))
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
                           className={`erp-sub-item ${isSubActive ? 'active' : ''} ${item.status === 'missing' ? 'is-missing' : ''}`}
                           onClick={() => openSubItem(group.id, item)}
                         >
                           <span className="erp-sub-dot" />
                           <span className="erp-sub-label">{item.label}</span>
-                        </button>
-                      )
-                    })}
-                  </div>
+                  </button>
+                )
+              })}
+            </div>
                 ) : null}
               </div>
             )
@@ -583,7 +629,7 @@ export function Shell() {
               </div>
             </div>
 
-            {inStore ? (
+              {inStore && isSuperAdmin ? (
               <button type="button" className="erp-pill-btn erp-pill-soft" onClick={exitStore}>
                 <ArrowLeft size={13} /> All stores
               </button>
@@ -602,16 +648,23 @@ export function Shell() {
               <kbd>⌘K</kbd>
             </button>
 
-            <button
-              type="button"
-              className="erp-branch-pill"
-              onClick={() => setPanel(panel === 'branches' ? null : 'branches')}
-              title="Switch active pharmacy branch"
-            >
-              <Building2 size={13} />
-              <span>{activeStore ? activeStore.name : 'All branches'}</span>
-              <ChevronDown size={13} />
-            </button>
+            {canSwitchBranches ? (
+              <button
+                type="button"
+                className="erp-branch-pill"
+                onClick={() => setPanel(panel === 'branches' ? null : 'branches')}
+                title="Switch active pharmacy branch"
+              >
+                <Building2 size={13} />
+                <span>{activeStore ? activeStore.name : 'All branches'}</span>
+                <ChevronDown size={13} />
+              </button>
+            ) : (
+              <span className="erp-branch-pill" title="Assigned pharmacy branch">
+                <Building2 size={13} />
+                <span>{activeStore ? activeStore.name : 'Unassigned'}</span>
+              </span>
+            )}
 
             <div className="erp-utility-capsule">
               <span className={`erp-live-pill ${online ? 'ok' : 'warn'}`} title={online ? 'Backend API connected' : 'Offline'}>
@@ -695,7 +748,7 @@ export function Shell() {
         </header>
 
         <main className="erp-main">
-          {error ? (
+            {error ? (
             <div className="banner">
               <div>
                 <strong>Sync paused</strong>
@@ -705,6 +758,37 @@ export function Shell() {
                 <RefreshCw size={14} /> Retry
               </button>
             </div>
+          ) : null}
+
+          {inStore && activeStore ? (
+            <nav className="erp-store-subnav no-print" aria-label="Store workspace navigation">
+              <span className="erp-store-subnav-badge">{activeStore.code || 'STORE'} Workspace</span>
+              {(
+                [
+                  ['overview', 'Store Overview', 'dashboard'],
+                  ['orders', 'Orders', 'orders'],
+                  ['pos', 'POS Billing', 'pos-billing'],
+                  ['medicines', 'Medicines', 'medicines'],
+                  ['prescriptions', 'Prescriptions', 'prescriptions'],
+                  ['riders', 'Riders', 'riders'],
+                  ['shifts', 'Shifts', 'shifts'],
+                ] as Array<[PageId, string, string]>
+              ).map(([targetPage, label, subId]) => (
+                <button
+                  key={targetPage}
+                  type="button"
+                  className={viewMode === 'page' && page === targetPage ? 'chip is-on' : 'chip'}
+                  onClick={() => navigateToPage(targetPage, subId)}
+                >
+                  {label}
+                </button>
+              ))}
+              {isSuperAdmin ? (
+                <button type="button" className="btn-soft" onClick={exitStore} style={{ marginLeft: 'auto' }}>
+                  Exit Store
+                </button>
+              ) : null}
+            </nav>
           ) : null}
 
           {snapshot && (viewMode !== 'page' || page !== 'overview') ? (
@@ -720,8 +804,8 @@ export function Shell() {
                     ? `All Modules / ${unavailableItem.label}`
                     : `Dashboard / ${page.replace(/-/g, ' ')}`}
               </span>
-            </div>
-          ) : null}
+              </div>
+            ) : null}
 
           {loading && !snapshot ? (
             <div className="card">
@@ -736,10 +820,17 @@ export function Shell() {
                   <div className="skeleton" style={{ height: 22, width: '36%' }} />
                   <div className="skeleton mt" style={{ height: 14, width: '62%' }} />
                   <div className="skeleton mt" style={{ height: 200, width: '100%' }} />
-                </div>
+              </div>
               }
             >
-              {viewMode === 'modules' ? (
+              {!isSuperAdmin && snapshot.pharmacies.length === 0 ? (
+                <div className="card">
+                  <h2>No Pharmacy Branch Assigned</h2>
+                  <p className="sub">
+                    Your Store Admin account ({snapshot.admin.email}) is not currently assigned to an active pharmacy branch. Ask a Super Admin to assign your branch in Team &amp; Access.
+                  </p>
+                </div>
+              ) : viewMode === 'modules' ? (
                 <AllModulesPage
                   onSelectUnavailable={(item) => {
                     setUnavailableItem(item)
@@ -752,20 +843,36 @@ export function Shell() {
                   item={unavailableItem}
                   onOpenAllModules={openModulesView}
                 />
+              ) : !isSuperAdmin && SUPER_ADMIN_ONLY_PAGES.has(page) ? (
+                <div className="card">
+                  <h2>Access Restricted</h2>
+                  <p className="sub">
+                    This global module is available only to Super Admin accounts. Your Store Admin workspace is scoped to {activeStore?.name || 'your assigned pharmacy branch'}.
+                  </p>
+                  <div className="btn-row mt">
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => navigateToPage('overview', 'dashboard')}
+                    >
+                      Return to Store Overview
+                    </button>
+                  </div>
+                </div>
               ) : (
-                <Page />
+                  <Page />
               )}
             </Suspense>
           ) : null}
-        </main>
+          </main>
 
         {/* Dropdown Popovers */}
         <AnimatePresence>
-          {panel === 'branches' && snapshot ? (
+          {panel === 'branches' && snapshot && canSwitchBranches ? (
             <motion.div className="popover" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
               <div className="pop-head">
                 <strong>Switch pharmacy branch</strong>
-                {activeStoreId ? (
+                {activeStoreId && isSuperAdmin ? (
                   <button type="button" className="btn-soft" onClick={() => { exitStore(); setPanel(null) }}>
                     All branches
                   </button>
@@ -960,12 +1067,14 @@ export function Shell() {
               </div>
               <button className="notice" type="button" onClick={() => { setPanel(null); openModulesView() }}>
                 <b>All Modules Catalog</b>
-                <span>{ALL_ECOSYSTEM_MODULES.filter((m) => m.status === 'implemented').length} active modules ready</span>
+                <span>{ALL_ECOSYSTEM_MODULES.filter((m) => m.status === 'implemented' && (!m.ownerOnly || isSuperAdmin)).length} active modules ready</span>
               </button>
-              <button className="notice" type="button" onClick={() => { setPanel(null); navigateToPage('pharmacies', 'branches') }}>
-                <b>Pharmacy Branches ({snapshot.pharmacies.length})</b>
-                <span>{snapshot.pharmacies.filter((p) => p.status === 'active').length} active stores synced</span>
-              </button>
+              {isSuperAdmin ? (
+                <button className="notice" type="button" onClick={() => { setPanel(null); navigateToPage('pharmacies', 'branches') }}>
+                  <b>Pharmacy Branches ({snapshot.pharmacies.length})</b>
+                  <span>{snapshot.pharmacies.filter((p) => p.status === 'active').length} active stores synced</span>
+                </button>
+              ) : null}
             </motion.div>
           ) : null}
 

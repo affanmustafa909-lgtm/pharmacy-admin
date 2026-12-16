@@ -73,7 +73,7 @@ export function AllModulesPage({
   const [query, setQuery] = useState('')
   const [filterStatus, setFilterStatus] = useState<'all' | ModuleImplementationStatus>('all')
   const [filterCategory, setFilterCategory] = useState<'all' | EcosystemCategoryId>('all')
-  const isOwner = snapshot?.admin.roleKey === 'ADMIN' || snapshot?.admin.deskRole === 'OWNER'
+  const isOwner = snapshot?.admin.roleKey === 'ADMIN'
 
   const visibleAll = useMemo(
     () => ALL_ECOSYSTEM_MODULES.filter((m) => !m.ownerOnly || isOwner),

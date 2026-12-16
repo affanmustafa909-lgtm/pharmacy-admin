@@ -922,7 +922,12 @@ tbody tr.is-selected { background: var(--soft-2); outline: 1px solid var(--line)
   border-top: 1px solid var(--line);
 }
 .fee-row:first-of-type { border-top: 0; padding-top: 4px; }
-.fee-row .sub { margin: 2px 0 0; }
+.fee-row > div { min-width: 0; }
+.fee-row .sub { margin: 2px 0 0; overflow-wrap: anywhere; word-break: break-word; }
+@media (max-width: 640px) {
+  .fee-row { flex-direction: column; align-items: stretch; }
+  .fee-row .btn-row { flex-wrap: wrap; }
+}
 .fee-percent {
   color: #0f766e;
   font-size: 15px;
@@ -2163,6 +2168,8 @@ hr.sep { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
 .chip-row { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .chip { border: 1px solid var(--border, #d7e0e8); background: var(--card, #fff); color: var(--text, inherit); border-radius: 999px; padding: 0.35rem 0.85rem; cursor: pointer; font-size: 0.875rem; }
 .chip.on { background: #0f766e; color: #fff; border-color: #0f766e; }
+.chip.is-on { background: #141416; color: #ffffff; border-color: #141416; }
+:root[data-theme='dark'] .chip.is-on { background: #f4f4f5; color: #141416; border-color: #f4f4f5; }
 .metric-card { background: var(--card, #fff); border: 1px solid var(--border, #d7e0e8); border-radius: 12px; padding: 1rem; color: var(--text, inherit); }
 .metric-card .metric-value { font-size: 1.5rem; font-weight: 700; margin-top: 0.25rem; }
 .split-panel { display: grid; grid-template-columns: minmax(240px, 0.9fr) minmax(320px, 1.2fr); gap: 1rem; }
@@ -2478,17 +2485,20 @@ hr.sep { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
   align-items: center;
   flex-wrap: wrap;
   gap: 7px;
+  min-width: 0;
+  max-width: 100%;
+}
+.erp-head-identity, .erp-store-meta {
+  min-width: 0;
+  max-width: 100%;
+}
+.erp-store-meta strong, .erp-store-meta span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 @media (min-width: 1120px) {
   .erp-topbar, .erp-topbar-left, .erp-topbar-right {
     flex-wrap: nowrap;
-  }
-  .erp-topbar-left, .erp-head-identity, .erp-store-meta {
-    min-width: 0;
-  }
-  .erp-store-meta strong, .erp-store-meta span {
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 }
 .erp-store-meta {
@@ -3793,5 +3803,27 @@ hr.sep { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
   .rider-map-grid {
     grid-template-columns: 1fr;
   }
+}
+
+.erp-store-subnav {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.erp-store-subnav-badge {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--teal);
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: var(--soft);
+  margin-right: 4px;
 }
 

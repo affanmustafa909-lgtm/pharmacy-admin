@@ -29,6 +29,7 @@ export type PageId =
   | 'sales-returns'
   | 'rack-shelf-bin'
   | 'shifts'
+  | 'rider-duty'
   | 'khata'
   | 'accounting-hub'
   | 'chart-of-accounts'
@@ -450,6 +451,7 @@ export interface PharmacyLocation {
   deliveryCities?: string[]
   maxDeliveryDistanceKm?: number | null
   openUntil: string
+  pharmacistUserId?: string | null
   mapLat?: number | null
   mapLng?: number | null
   deliveryOptions?: {

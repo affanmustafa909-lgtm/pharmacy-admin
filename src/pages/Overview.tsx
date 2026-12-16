@@ -423,9 +423,11 @@ export function OverviewPage() {
           <button type="button" className="erp-pill-btn erp-pill-green" onClick={() => go('pos')}>
             POS
           </button>
-          <button type="button" className="erp-pill-btn" onClick={() => go('pharmacies')}>
-            Pharmacies
-          </button>
+          {data.admin.roleKey === 'ADMIN' ? (
+            <button type="button" className="erp-pill-btn" onClick={() => go('pharmacies')}>
+              Pharmacies
+            </button>
+          ) : null}
           <button type="button" className="erp-pill-btn" onClick={() => go('orders')}>
             <ShoppingBag size={13} /> Orders
           </button>
@@ -510,7 +512,12 @@ export function OverviewPage() {
             <div className="erp-kpi-val">{data.customers.length}</div>
             <span className="erp-kpi-hint">Verified app accounts</span>
           </button>
-          <button type="button" className="erp-kpi-card" onClick={() => go('pharmacies')} style={{ cursor: 'pointer' }}>
+          <button
+            type="button"
+            className="erp-kpi-card"
+            onClick={data.admin.roleKey === 'ADMIN' ? () => go('pharmacies') : undefined}
+            style={{ cursor: data.admin.roleKey === 'ADMIN' ? 'pointer' : 'default' }}
+          >
             <span className="erp-kpi-label">Active Stores</span>
             <div className="erp-kpi-val">{activeStoresCount}</div>
             <span className="erp-kpi-hint">{data.pharmacies.length} total branches</span>
