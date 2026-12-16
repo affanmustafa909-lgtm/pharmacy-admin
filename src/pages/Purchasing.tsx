@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react'
+import { ScanBarcode } from 'lucide-react'
+import { CameraScanButton } from '../components/BarcodeTools'
 import { Modal } from '../components/Modal'
 import { useDashboard } from '../context/DashboardContext'
 import { money } from '../lib/format'
+import { hashQuery } from '../nav'
 import { apiFetch } from '../services/http'
 import type { PharmacyLocation } from '../types'
 
@@ -231,6 +234,7 @@ interface LineForm {
 const emptyLine = (): LineForm => ({ sku: '', batchNumber: '', expiry: '', quantity: '', unitCost: '' })
 
 function PurchasesTab({ storeId, notify }: TabProps) {
+  const { snapshot } = useDashboard()
   const [rows, setRows] = useState<PurchaseRow[]>([])
   const [suppliers, setSuppliers] = useState<Supplier[]>([])
   const [loading, setLoading] = useState(false)
@@ -464,6 +468,61 @@ function PurchasesTab({ storeId, notify }: TabProps) {
         <label className="field">Note (optional)
           <input value={note} onChange={(event) => setNote(event.target.value)} />
         </label>
+        <div className="field">
+          <span>Scan barcode or SKU (auto-fills line)</span>
+          <div className="inline-actions">
+            <ScanBarcode size={15} />
+            <input
+              placeholder="Scan barcode / SKU and press Enter"
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter') return
+                event.preventDefault()
+                const q = event.currentTarget.value.trim().toLowerCase()
+                if (!q) return
+                const match = (snapshot?.medicines ?? []).find(
+                  (m) =>
+                    (m.barcode ?? '').toLowerCase() === q ||
+                    m.sku.toLowerCase() === q,
+                )
+                if (!match) {
+                  notify(`No product found for code "${event.currentTarget.value.trim()}"`)
+                  return
+                }
+                setLines((current) => {
+                  const emptyIdx = current.findIndex((l) => !l.sku.trim())
+                  if (emptyIdx >= 0) {
+                    return current.map((l, idx) => (idx === emptyIdx ? { ...l, sku: match.sku, batchNumber: l.batchNumber || match.batch } : l))
+                  }
+                  return [...current, { ...emptyLine(), sku: match.sku, batchNumber: match.batch }]
+                })
+                notify(`Added ${match.name} (${match.sku})`)
+                event.currentTarget.value = ''
+              }}
+              style={{ flex: 1 }}
+            />
+            <CameraScanButton
+              label="Scan"
+              onDetected={(code) => {
+                const q = code.trim().toLowerCase()
+                const match = (snapshot?.medicines ?? []).find(
+                  (m) => (m.barcode ?? '').toLowerCase() === q || m.sku.toLowerCase() === q,
+                )
+                if (!match) {
+                  notify(`No product found for code "${code}"`)
+                  return
+                }
+                setLines((current) => {
+                  const emptyIdx = current.findIndex((l) => !l.sku.trim())
+                  if (emptyIdx >= 0) {
+                    return current.map((l, idx) => (idx === emptyIdx ? { ...l, sku: match.sku, batchNumber: l.batchNumber || match.batch } : l))
+                  }
+                  return [...current, { ...emptyLine(), sku: match.sku, batchNumber: match.batch }]
+                })
+                notify(`Added ${match.name} (${match.sku})`)
+              }}
+            />
+          </div>
+        </div>
 
         {lines.map((line, index) => (
           <div key={index} className="card" style={{ marginBottom: 10 }}>
@@ -769,14 +828,180 @@ function TransfersTab({ storeId, notify, pharmacies }: TabProps & { pharmacies: 
 
 /* ================================ PAGE ================================= */
 
-type Tab = 'suppliers' | 'purchases' | 'transfers'
+type Tab = 'suppliers' | 'purchases' | 'transfers' | 'intelligence'
+
+function tabFromHash(): Tab {
+  const q = hashQuery('tab')
+  return q === 'purchases' || q === 'transfers' || q === 'intelligence' ? q : 'suppliers'
+}
+
+function SupplierIntelligenceTab({ storeId }: { storeId: string }) {
+  const [data, setData] = useState<{
+    summary: {
+      totalSuppliers: number
+      activeSuppliers: number
+      totalInvoices: number
+      receivedInvoices: number
+      draftInvoices: number
+      totalSpend: number
+      totalPaid: number
+      outstandingBalance: number
+    }
+    suppliers: Array<{
+      id: string
+      name: string
+      contact: string
+      storeName: string
+      invoiceCount: number
+      receivedCount: number
+      draftCount: number
+      totalSpend: number
+      totalPaid: number
+      outstandingBalance: number
+      avgLeadDays: number | null
+    }>
+    priceHistory: Array<{
+      sku: string
+      productName: string
+      supplierName: string
+      invoiceNumber: string
+      unitCost: number
+      quantity: number
+      createdAt: string
+    }>
+  } | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    const params = new URLSearchParams()
+    if (storeId) params.set('storeId', storeId)
+    apiFetch(`/admin/erp/intelligence/suppliers?${params.toString()}`)
+      .then((res) => {
+        if (!cancelled) setData(res as typeof data)
+      })
+      .catch(() => {
+        if (!cancelled) setData(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [storeId])
+
+  if (!data) return <div className="empty">Loading supplier intelligence…</div>
+
+  return (
+    <div className="erp-stack">
+      <div className="erp-kpi-grid">
+        <div className="erp-kpi-card">
+          <span className="erp-kpi-label">Active Suppliers</span>
+          <div className="erp-kpi-val">{data.summary.activeSuppliers}</div>
+          <span className="erp-kpi-hint">{data.summary.totalSuppliers} total</span>
+        </div>
+        <div className="erp-kpi-card">
+          <span className="erp-kpi-label">Purchase Invoices</span>
+          <div className="erp-kpi-val">{data.summary.totalInvoices}</div>
+          <span className="erp-kpi-hint">{data.summary.receivedInvoices} received · {data.summary.draftInvoices} draft</span>
+        </div>
+        <div className="erp-kpi-card">
+          <span className="erp-kpi-label">Total Spend</span>
+          <div className="erp-kpi-val">{money(data.summary.totalSpend)}</div>
+        </div>
+        <div className="erp-kpi-card">
+          <span className="erp-kpi-label">Total Paid</span>
+          <div className="erp-kpi-val">{money(data.summary.totalPaid)}</div>
+        </div>
+        <div className="erp-kpi-card">
+          <span className="erp-kpi-label">Outstanding Payable</span>
+          <div className="erp-kpi-val">{money(data.summary.outstandingBalance)}</div>
+        </div>
+      </div>
+
+      <div className="card">
+        <h2>Supplier Performance &amp; Balances</h2>
+        <div className="table-wrap table-static mt">
+          <table>
+            <thead>
+              <tr>
+                <th>Supplier</th>
+                <th>Invoices</th>
+                <th>Total Spend</th>
+                <th>Paid</th>
+                <th>Outstanding</th>
+                <th>Avg Lead Days</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.suppliers.map((s) => (
+                <tr key={s.id}>
+                  <td><strong>{s.name}</strong><div className="sub">{s.contact || s.storeName}</div></td>
+                  <td>{s.invoiceCount} ({s.receivedCount} rec / {s.draftCount} draft)</td>
+                  <td>{money(s.totalSpend)}</td>
+                  <td>{money(s.totalPaid)}</td>
+                  <td><strong>{money(s.outstandingBalance)}</strong></td>
+                  <td>{s.avgLeadDays !== null ? `${s.avgLeadDays}d` : '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div className="card">
+        <h2>Purchase Price History</h2>
+        {data.priceHistory.length === 0 ? (
+          <div className="empty mt">No purchase line price history recorded yet.</div>
+        ) : (
+          <div className="table-wrap table-static mt">
+            <table>
+              <thead>
+                <tr>
+                  <th>Medicine</th>
+                  <th>Supplier</th>
+                  <th>Invoice</th>
+                  <th>Unit Cost</th>
+                  <th>Qty</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.priceHistory.slice(0, 20).map((p, idx) => (
+                  <tr key={`${p.invoiceNumber}-${p.sku}-${idx}`}>
+                    <td><strong>{p.productName}</strong><div className="sub">{p.sku}</div></td>
+                    <td>{p.supplierName}</td>
+                    <td>{p.invoiceNumber}</td>
+                    <td>{money(p.unitCost)}</td>
+                    <td>{p.quantity}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
 
 export function PurchasingPage() {
   const { snapshot, activeStoreId, notify } = useDashboard()
   const pharmacies = snapshot?.pharmacies ?? []
   const firstStoreId = pharmacies[0]?.id ?? ''
   const [storeId, setStoreId] = useState(activeStoreId || '')
-  const [tab, setTab] = useState<Tab>('suppliers')
+  const [tab, setTab] = useState<Tab>(tabFromHash)
+
+  useEffect(() => {
+    const sync = () => {
+      const q = hashQuery('tab')
+      if (q === 'suppliers' || q === 'purchases' || q === 'transfers' || q === 'intelligence') {
+        setTab(q)
+      }
+    }
+    window.addEventListener('hashchange', sync)
+    window.addEventListener('popstate', sync)
+    return () => {
+      window.removeEventListener('hashchange', sync)
+      window.removeEventListener('popstate', sync)
+    }
+  }, [])
 
   useEffect(() => {
     if (activeStoreId) setStoreId(activeStoreId)
@@ -791,6 +1016,7 @@ export function PurchasingPage() {
     { id: 'suppliers', label: 'Suppliers' },
     { id: 'purchases', label: 'Purchases' },
     { id: 'transfers', label: 'Transfers' },
+    { id: 'intelligence', label: 'Supplier Intelligence' },
   ]
 
   return (
@@ -834,6 +1060,8 @@ export function PurchasingPage() {
         <SuppliersTab storeId={storeId} notify={notify} />
       ) : tab === 'purchases' ? (
         <PurchasesTab storeId={storeId} notify={notify} />
+      ) : tab === 'intelligence' ? (
+        <SupplierIntelligenceTab storeId={storeId} />
       ) : (
         <TransfersTab storeId={storeId} notify={notify} pharmacies={pharmacies} />
       )}

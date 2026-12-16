@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useDashboard } from '../context/DashboardContext'
 import { apiFetch } from '../services/http'
-import { money } from '../lib/format'
+import { money, orderLabel } from '../lib/format'
 
 type PosProduct = {
   id: string
@@ -130,7 +130,7 @@ export function ParallelPage() {
     <>
       <div className="page-head">
         <div>
-          <h1>POS / Speedy Order</h1>
+          <h1>Counter Operations</h1>
           <p className="sub">Scan barcode or SKU, sell from this pharmacy’s inventory, and process Customer App orders.</p>
         </div>
         <div className="btn-row">
@@ -166,13 +166,13 @@ export function ParallelPage() {
         </section>
       ) : null}
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: 16 }}>
+      <div className="split-panel">
         <section className="card">
           <div className="block-head"><h2>{channel} sale</h2></div>
-          <div className="btn-row" style={{ marginBottom: 12 }}>
+          <div className="btn-row" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
             <input
               className="select"
-              style={{ minWidth: 260 }}
+              style={{ flex: '1 1 180px', minWidth: 0 }}
               value={code}
               onChange={(e) => setCode(e.target.value)}
               onKeyDown={(e) => {
@@ -187,8 +187,8 @@ export function ParallelPage() {
               {busy ? '…' : 'Add'}
             </button>
           </div>
-          <div className="btn-row" style={{ marginBottom: 12 }}>
-            <input className="select" value={customerName} onChange={(e) => setCustomerName(e.target.value)} placeholder="Customer name (optional)" />
+          <div className="btn-row" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
+            <input className="select" style={{ flex: '1 1 160px', minWidth: 0 }} value={customerName} onChange={(e) => setCustomerName(e.target.value)} placeholder="Customer name (optional)" />
             <select className="select" value={paymentLabel} onChange={(e) => setPaymentLabel(e.target.value)}>
               <option>Cash</option>
               <option>Card</option>
@@ -268,7 +268,7 @@ export function ParallelPage() {
                 <li key={order.id}>
                   <strong>{order.id}</strong> · {order.customerName || 'Customer'}
                   <div className="sub">
-                    {order.channel || 'Mobile app'} · {order.status} · {money(order.total)} · {order.itemSummary}
+                    {order.channel || 'Mobile app'} · {orderLabel(order.status)} · {money(order.total)} · {order.itemSummary}
                   </div>
                 </li>
               ))}

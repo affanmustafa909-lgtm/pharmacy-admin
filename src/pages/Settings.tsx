@@ -126,7 +126,7 @@ export function SettingsPage() {
       <>
         <div className="page-head">
           <div>
-            <h1>Store setup</h1>
+            <h1>Store Settings</h1>
             <p className="sub">Name, address, opening time, pharmacist, and whether this store accepts app orders.</p>
           </div>
         </div>

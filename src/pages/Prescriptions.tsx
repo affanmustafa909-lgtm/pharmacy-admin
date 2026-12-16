@@ -249,7 +249,7 @@ export function PrescriptionsPage() {
     <>
       <div className="page-head">
         <div>
-          <h1>Photo Requests</h1>
+          <h1>Prescriptions</h1>
           <p className="sub">
             {activeStore
               ? `${activeStore.name}${activeStore.code ? ` (${activeStore.code})` : ''} — open the submitted photo, link a catalog product, and reply with availability.`

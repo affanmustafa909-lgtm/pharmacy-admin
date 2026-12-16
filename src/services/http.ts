@@ -1,6 +1,33 @@
 const TOKEN_KEY = 'hera-admin-token'
 
-export const API_BASE = (import.meta.env.VITE_API_BASE_URL?.trim() || 'http://localhost:4000').replace(/\/$/, '')
+const DEFAULT_LOCAL_API =
+  typeof window !== 'undefined' && window.location.hostname === '127.0.0.1'
+    ? 'http://127.0.0.1:4000'
+    : 'http://localhost:4000'
+
+export const API_BASE = (import.meta.env.VITE_API_BASE_URL?.trim() || DEFAULT_LOCAL_API).replace(/\/$/, '')
+
+async function fetchWithFallback(path: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(`${API_BASE}${path}`, init)
+  } catch (err) {
+    const alt =
+      API_BASE === 'http://localhost:4000'
+        ? 'http://127.0.0.1:4000'
+        : API_BASE === 'http://127.0.0.1:4000'
+          ? 'http://localhost:4000'
+          : null
+    if (alt) {
+      try {
+        return await fetch(`${alt}${path}`, init)
+      } catch {
+        // Fall through to clear error below
+      }
+    }
+    const detail = err instanceof Error ? err.message : 'Network error'
+    throw new Error(`Cannot reach Hera API at ${API_BASE} (${detail}). Ensure the backend is running on port 4000.`)
+  }
+}
 
 export function authToken() {
   return sessionStorage.getItem(TOKEN_KEY) ?? ''
@@ -18,7 +45,7 @@ export async function apiFetch(path: string, init: RequestInit = {}) {
   }
   const token = authToken()
   if (token) headers.set('Authorization', `Bearer ${token}`)
-  const response = await fetch(`${API_BASE}${path}`, { cache: 'no-store', ...init, headers })
+  const response = await fetchWithFallback(path, { cache: 'no-store', ...init, headers })
   if (response.status === 401) {
     setAuthToken('')
     throw new Error('Sign in required')
@@ -46,7 +73,7 @@ export async function fetchPrivateObjectUrl(path: string) {
 }
 
 export async function login(email: string, password: string) {
-  const response = await fetch(`${API_BASE}/auth/login`, {
+  const response = await fetchWithFallback('/auth/login', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email, password }),

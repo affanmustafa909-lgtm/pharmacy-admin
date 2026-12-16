@@ -5,6 +5,7 @@ import {
   Check,
   ClipboardList,
   FileText,
+  MapPin,
   Package,
   Plus,
   RefreshCw,
@@ -14,6 +15,7 @@ import {
   X,
 } from 'lucide-react'
 import { Modal } from '../components/Modal'
+import { RiderTrackingMap } from '../components/RiderTrackingMap'
 import { useDashboard } from '../context/DashboardContext'
 import {
   BOARD_COLUMNS,
@@ -25,7 +27,8 @@ import {
   statusBadgeClass,
   type DeliveryBoardColumn,
 } from '../lib/deliveryOps'
-import { formatWhen, money } from '../lib/format'
+import { formatWhen, money, orderLabel } from '../lib/format'
+import { hashQuery } from '../nav'
 import {
   approveAdminRider,
   createAdminRider,
@@ -54,7 +57,7 @@ function locationFreshnessLabel(recordedAt?: string | null, lat?: number | null,
 import { fetchPrivateObjectUrl } from '../services/http'
 import type { AdminOrder } from '../types'
 
-type HubTab = 'overview' | 'riders' | 'assignments' | 'board' | 'cod' | 'exceptions'
+type HubTab = 'overview' | 'map' | 'riders' | 'assignments' | 'board' | 'cod' | 'exceptions'
 type RiderFilter = 'all' | 'pending' | 'approved' | 'rejected' | 'active' | 'inactive' | 'available'
 
 const PAGE_SIZE = 12
@@ -64,6 +67,13 @@ function approvalLabel(status: RiderApprovalStatus) {
   if (status === 'pending') return 'Pending'
   if (status === 'approved') return 'Approved'
   return 'Rejected'
+}
+
+const HUB_TABS: HubTab[] = ['overview', 'riders', 'assignments', 'board', 'cod', 'exceptions']
+
+function hubFromHash(): HubTab {
+  const q = hashQuery('tab') as HubTab
+  return HUB_TABS.includes(q) ? q : 'overview'
 }
 
 export function RidersPage() {
@@ -90,7 +100,20 @@ export function RidersPage() {
     [snapshot?.orders, activeStoreId],
   )
 
-  const [hub, setHub] = useState<HubTab>('overview')
+  const [hub, setHub] = useState<HubTab>(hubFromHash)
+
+  useEffect(() => {
+    const sync = () => {
+      const q = hashQuery('tab') as HubTab
+      if (HUB_TABS.includes(q)) setHub(q)
+    }
+    window.addEventListener('hashchange', sync)
+    window.addEventListener('popstate', sync)
+    return () => {
+      window.removeEventListener('hashchange', sync)
+      window.removeEventListener('popstate', sync)
+    }
+  }, [])
   const [riderFilter, setRiderFilter] = useState<RiderFilter>('all')
   const [riders, setRiders] = useState<AdminRider[]>([])
   const [loading, setLoading] = useState(true)
@@ -520,6 +543,7 @@ export function RidersPage() {
         {(
           [
             ['overview', 'Overview', LayoutIcon],
+            ['map', 'Tracking map', MapPin],
             ['riders', 'Riders', Bike],
             ['assignments', 'Assignments', Package],
             ['board', 'Delivery board', Truck],
@@ -541,17 +565,42 @@ export function RidersPage() {
       </div>
 
       {hub === 'overview' ? (
-        <OverviewSection
-          stats={stats}
-          boardGroups={boardGroups}
-          loading={loading}
-          error={error}
-          onOpenRiders={(filter) => {
-            setRiderFilter(filter)
-            setHub('riders')
+        <>
+          <OverviewSection
+            stats={stats}
+            boardGroups={boardGroups}
+            loading={loading}
+            error={error}
+            onOpenRiders={(filter) => {
+              setRiderFilter(filter)
+              setHub('riders')
+            }}
+            onOpenBoard={() => setHub('board')}
+            onRetry={() => void loadRiders()}
+          />
+          <RiderTrackingMap
+            riders={riders}
+            stores={snapshot?.pharmacies ?? []}
+            onSelectRider={(riderId) => {
+              const found = riders.find((r) => r.id === riderId)
+              if (found) void openRiderDetail(found)
+            }}
+            onRefresh={() => void loadRiders()}
+            refreshing={loading}
+          />
+        </>
+      ) : null}
+
+      {hub === 'map' ? (
+        <RiderTrackingMap
+          riders={riders}
+          stores={snapshot?.pharmacies ?? []}
+          onSelectRider={(riderId) => {
+            const found = riders.find((r) => r.id === riderId)
+            if (found) void openRiderDetail(found)
           }}
-          onOpenBoard={() => setHub('board')}
-          onRetry={() => void loadRiders()}
+          onRefresh={() => void loadRiders()}
+          refreshing={loading}
         />
       ) : null}
 
@@ -1205,7 +1254,7 @@ function AssignmentsSection({
                   </td>
                   <td>{order.riderName || 'Unassigned'}</td>
                   <td>
-                    <span className={statusBadgeClass(order.status)}>{order.status}</span>
+                    <span className={statusBadgeClass(order.status)}>{orderLabel(order.status)}</span>
                   </td>
                   <td>
                     {canAssignOrReassignRider(order) ? (
@@ -1287,7 +1336,7 @@ function BoardSection({
                     <div className="sub">
                       {order.customerName} · {order.pharmacyName}
                     </div>
-                    <div className="sub">{order.riderName || 'No rider'} · {order.status}</div>
+                    <div className="sub">{order.riderName || 'No rider'} · {orderLabel(order.status)}</div>
                     {canAssignOrReassignRider(order) ? (
                       <button
                         className="btn-soft"
@@ -1590,7 +1639,7 @@ function CodSection({
                   <tr key={order.id}>
                     <td>
                       <strong>{order.id}</strong>
-                      <div className="sub">{order.status}</div>
+                      <div className="sub">{orderLabel(order.status)}</div>
                     </td>
                     <td>{money(expected)}</td>
                     <td>{collectedOk ? money(collected!) : '—'}</td>
@@ -1814,7 +1863,7 @@ function RiderDetailBody({
                 {orders.slice(0, 20).map((order) => (
                   <tr key={order.number}>
                     <td>{order.number}</td>
-                    <td>{order.status}</td>
+                    <td>{orderLabel(order.status)}</td>
                     <td>{order.customerName}</td>
                     <td>{money(order.total)}</td>
                     <td>{formatWhen(order.createdAt)}</td>

@@ -1,18 +1,43 @@
 import { useEffect, useState } from 'react'
 import { Modal } from './Modal'
 import { canAssignOrReassignRider } from '../lib/deliveryOps'
-import { formatWhen, isPickupOrder, money, orderFlowStatuses, orderLabel } from '../lib/format'
+import { formatActivityDetail, formatWhen, isPickupOrder, money, orderFlowStatuses, orderLabel } from '../lib/format'
 import { useDashboard } from '../context/DashboardContext'
 import { apiFetch } from '../services/http'
 import type { AdminOrder, OrderStatus } from '../types'
 
 type DeliveryProofRow = {
   id: string
+  kind?: string
   riderId: string
   riderName: string
   mimeType: string
   byteSize: number
+  lat?: number | null
+  lng?: number | null
+  gpsVerified?: boolean
+  gpsDistanceM?: number | null
+  note?: string
   createdAt: string
+}
+
+type DeliveryVerificationMeta = {
+  otpVerified?: boolean
+  otpVerifiedAt?: string | null
+  deliveredAt?: string | null
+  podLat?: number | null
+  podLng?: number | null
+  podGpsVerified?: boolean
+  podGpsDistanceM?: number | null
+  deliveryFailedAt?: string | null
+  deliveryFailReason?: string
+}
+
+function isDeliveryOtpBlocked(order: AdminOrder) {
+  if (isPickupOrder(order)) return false
+  const dv = order.deliveryVerification
+  if (!dv) return false
+  return Boolean(dv.otpPending || (dv.otpRequired && !dv.otpVerified))
 }
 
 function nextActions(order: AdminOrder): { label: string; status: OrderStatus }[] {
@@ -36,7 +61,7 @@ function nextActions(order: AdminOrder): { label: string; status: OrderStatus }[
     case 'ready_for_pickup':
       return [{ label: 'Mark collected', status: 'collected' }]
     case 'out_for_delivery':
-      return [{ label: 'Mark delivered', status: 'delivered' }]
+      return isDeliveryOtpBlocked(order) ? [] : [{ label: 'Mark delivered', status: 'delivered' }]
     default:
       return []
   }
@@ -69,6 +94,7 @@ export function OrderDetail({ order, onClose }: { order: AdminOrder | null; onCl
   const [selectedRiderId, setSelectedRiderId] = useState('')
   const [assigning, setAssigning] = useState(false)
   const [proofs, setProofs] = useState<DeliveryProofRow[]>([])
+  const [podMeta, setPodMeta] = useState<DeliveryVerificationMeta | null>(null)
   const [proofsLoading, setProofsLoading] = useState(false)
   const [proofsError, setProofsError] = useState('')
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
@@ -110,7 +136,12 @@ export function OrderDetail({ order, onClose }: { order: AdminOrder | null; onCl
     void apiFetch(`/admin/orders/${encodeURIComponent(order.id)}/delivery-proofs`)
       .then((payload) => {
         if (cancelled) return
-        setProofs(((payload as { proofs?: DeliveryProofRow[] }).proofs) || [])
+        const body = payload as {
+          proofs?: DeliveryProofRow[]
+          deliveryVerification?: DeliveryVerificationMeta
+        }
+        setProofs(body.proofs || [])
+        setPodMeta(body.deliveryVerification || null)
       })
       .catch((err) => {
         if (!cancelled) {
@@ -315,11 +346,18 @@ export function OrderDetail({ order, onClose }: { order: AdminOrder | null; onCl
                     void updateOrderStatus(order.id, next)
                   }}
                 >
-                  {orderFlowStatuses(order).map((status) => (
-                    <option key={status} value={status}>{orderLabel(status)}</option>
-                  ))}
+                  {orderFlowStatuses(order)
+                    .filter((st) => !(st === 'delivered' && isDeliveryOtpBlocked(order)))
+                    .map((status) => (
+                      <option key={status} value={status}>{orderLabel(status)}</option>
+                    ))}
                 </select>
               </div>
+              {isDeliveryOtpBlocked(order) ? (
+                <p className="sub" style={{ color: '#d97706', marginTop: 6 }}>
+                  Strict OTP SOP: Rider must verify customer delivery OTP before this order can be marked delivered.
+                </p>
+              ) : null}
               <div className="profile-stat"><span>Placed</span><b>{formatWhen(order.createdAt)}</b></div>
             </div>
 
@@ -381,7 +419,39 @@ export function OrderDetail({ order, onClose }: { order: AdminOrder | null; onCl
 
               {!isPickupOrder(order) ? (
                 <>
-                  <h4 className="detail-section">Delivery proof</h4>
+                  <h4 className="detail-section">Proof of delivery</h4>
+                  {podMeta ? (
+                    <div className="profile-stat-stack" style={{ marginBottom: 12 }}>
+                      <div className="profile-stat">
+                        <span>OTP</span>
+                        <b>{podMeta.otpVerified ? `Verified ${podMeta.otpVerifiedAt ? formatWhen(podMeta.otpVerifiedAt) : ''}` : 'Not verified'}</b>
+                      </div>
+                      <div className="profile-stat">
+                        <span>GPS</span>
+                        <b>
+                          {podMeta.podGpsVerified
+                            ? `Verified${podMeta.podGpsDistanceM != null ? ` (${Math.round(podMeta.podGpsDistanceM)} m)` : ''}`
+                            : 'Not verified'}
+                          {podMeta.podLat != null && podMeta.podLng != null
+                            ? ` · ${podMeta.podLat.toFixed(5)}, ${podMeta.podLng.toFixed(5)}`
+                            : ''}
+                        </b>
+                      </div>
+                      <div className="profile-stat">
+                        <span>Delivered at</span>
+                        <b>{podMeta.deliveredAt ? formatWhen(podMeta.deliveredAt) : '—'}</b>
+                      </div>
+                      {podMeta.deliveryFailedAt ? (
+                        <div className="profile-stat">
+                          <span>Failed delivery</span>
+                          <b>
+                            {formatWhen(podMeta.deliveryFailedAt)}
+                            {podMeta.deliveryFailReason ? ` · ${podMeta.deliveryFailReason}` : ''}
+                          </b>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
                   {proofsLoading ? <p className="sub">Loading proofs…</p> : null}
                   {!proofsLoading && proofsError ? (
                     <p className="sub" style={{ color: 'var(--bad)' }}>
@@ -408,7 +478,13 @@ export function OrderDetail({ order, onClose }: { order: AdminOrder | null; onCl
                             <tr key={proof.id}>
                               <td>{formatWhen(proof.createdAt)}</td>
                               <td>{proof.riderName || '—'}</td>
-                              <td>{proof.mimeType}</td>
+                              <td>
+                                {proof.kind || 'photo'} · {proof.mimeType}
+                                {proof.gpsVerified ? ' · GPS ok' : ''}
+                                {proof.lat != null && proof.lng != null
+                                  ? ` · ${proof.lat.toFixed(4)}, ${proof.lng.toFixed(4)}`
+                                  : ''}
+                              </td>
                               <td>{formatBytes(proof.byteSize)}</td>
                               <td>
                                 <div className="btn-row" style={{ flexWrap: 'wrap' }}>
@@ -492,7 +568,7 @@ export function OrderDetail({ order, onClose }: { order: AdminOrder | null; onCl
                               <strong>{activity.label}</strong>
                               <div className="mini">{activity.actor || '—'}</div>
                             </td>
-                            <td>{activity.detail || '—'}</td>
+                            <td>{formatActivityDetail(activity.detail)}</td>
                             <td>{formatWhen(activity.createdAt)}</td>
                           </tr>
                         ))}
