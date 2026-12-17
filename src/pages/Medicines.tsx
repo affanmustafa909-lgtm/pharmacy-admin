@@ -728,6 +728,34 @@ export function MedicinesPage() {
             </select>
           )}
           <button className="btn-soft" type="button" onClick={() => setImportOpen(true)}>Import</button>
+          <button
+            className="btn-soft"
+            type="button"
+            onClick={() => {
+              const params = new URLSearchParams()
+              const effectiveStoreId = activeStoreId || (storeFilter !== 'all' ? storeFilter : '')
+              if (effectiveStoreId) params.set('storeId', effectiveStoreId)
+              if (search.trim()) params.set('q', search.trim())
+              const catId = categoryFilter !== 'all' ? categoryItems.find((c) => c.name === categoryFilter)?.id : ''
+              if (catId) params.set('categoryId', catId)
+              const qs = params.toString()
+              void apiFetch(`/admin/products/export${qs ? `?${qs}` : ''}`)
+                .then((blob) => {
+                  if (!(blob instanceof Blob)) return
+                  const url = URL.createObjectURL(blob)
+                  const link = document.createElement('a')
+                  link.href = url
+                  link.download = 'hera-medicines-export.xlsx'
+                  link.click()
+                  URL.revokeObjectURL(url)
+                })
+                .catch((error) => {
+                  notify(error instanceof Error ? error.message : 'Export failed')
+                })
+            }}
+          >
+            Export Excel
+          </button>
           {medicine ? <button className="btn-soft" type="button" onClick={() => openEdit(medicine.id)}><Pencil size={15} /> Edit / Update</button> : null}
           {medicine ? <button className="btn-soft" type="button" onClick={() => setImageEditOpen(true)}><ImagePlus size={15} /> Edit pic</button> : null}
           {medicine ? <button className="btn-soft" type="button" onClick={() => setRestockOpen(true)}><PackagePlus size={15} /> Restock</button> : null}
@@ -1364,7 +1392,7 @@ export function MedicinesPage() {
           <button className="btn-soft" type="button" onClick={() => setImageEditOpen(false)}>Close</button>
         </div>
       </Modal>
-      <ProductImport open={importOpen} onClose={() => setImportOpen(false)} />
+      <ProductImport open={importOpen} onClose={() => setImportOpen(false)} onImported={() => setRefreshTick((t) => t + 1)} />
     </>
   )
 }

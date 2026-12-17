@@ -138,7 +138,17 @@ export async function apiFetch(path: string, init: RequestInit = {}) {
         await writeCachedEntry(scope, path, json)
         markSyncEnd(true, false)
       } else if (method !== 'GET') {
-        await invalidateCacheForMutation(scope, path)
+        const cleanPath = path.split('?')[0]
+        const isDryRunImport = cleanPath === '/admin/products/import/upload' || cleanPath === '/admin/products/import/preview'
+        const isEmptyCommit =
+          cleanPath === '/admin/products/import/commit' &&
+          typeof json === 'object' &&
+          json !== null &&
+          Number((json as { saved?: unknown }).saved ?? 0) === 0 &&
+          Number((json as { imported?: unknown }).imported ?? 0) === 0
+        if (!isDryRunImport && !isEmptyCommit) {
+          await invalidateCacheForMutation(scope, path)
+        }
       }
       return json
     }

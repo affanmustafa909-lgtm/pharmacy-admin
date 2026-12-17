@@ -3,7 +3,7 @@ import { Modal } from './Modal'
 import { useDashboard } from '../context/DashboardContext'
 import { API_BASE, apiFetch } from '../services/http'
 
-const FIELDS = ['storeCode', 'sku', 'name', 'brand', 'category', 'unitLabel', 'price', 'stock', 'description', 'rxRequired', 'onlineSale', 'batch', 'expiry', 'imageUrl'] as const
+const FIELDS = ['storeCode', 'sku', 'barcode', 'name', 'genericName', 'brand', 'company', 'category', 'strength', 'unitLabel', 'costPrice', 'price', 'stock', 'description', 'rxRequired', 'onlineSale', 'batch', 'expiry', 'imageUrl'] as const
 
 type Field = (typeof FIELDS)[number]
 type MapState = Record<Field, string>
@@ -30,7 +30,7 @@ function imageSrc(url?: string) {
   return url.startsWith('http') ? url : `${API_BASE}${url}`
 }
 
-export function ProductImport({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function ProductImport({ open, onClose, onImported }: { open: boolean; onClose: () => void; onImported?: () => void }) {
   const { notify, reload, activeStore, snapshot } = useDashboard()
   const pharmacies = snapshot?.pharmacies ?? []
   const [pickedStoreId, setPickedStoreId] = useState('')
@@ -121,6 +121,8 @@ export function ProductImport({ open, onClose }: { open: boolean; onClose: () =>
     try {
       const body = new FormData()
       body.append('file', file)
+      if (targetStore?.id) body.append('storeId', targetStore.id)
+      if (targetStore?.code) body.append('storeCode', targetStore.code)
       const payload = (await apiFetch('/admin/products/import/upload', { method: 'POST', body })) as UploadPayload
       setHeaders(payload.headers)
       setRawRows(payload.rawRows)
@@ -200,6 +202,7 @@ export function ProductImport({ open, onClose }: { open: boolean; onClose: () =>
       }
       await reload()
       const imported = result.imported ?? result.saved
+      if (imported > 0) onImported?.()
       const failedCount = result.failed?.length ?? 0
       notify(`Imported ${imported}, skipped ${result.skipped}${failedCount ? `, failed ${failedCount}` : ''}`)
       if (failedCount) {
