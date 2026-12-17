@@ -29,6 +29,7 @@ import { ALL_ECOSYSTEM_MODULES } from '../ecosystemCatalog'
 import { ERP_SIDEBAR_GROUPS, type SidebarSubItem } from '../erpNav'
 import { expiryState } from '../lib/expiry-Status'
 import { money } from '../lib/format'
+import { fetchPublicStores } from '../services/http'
 import type { PageId } from '../types'
 import { ModuleUnavailablePage } from '../pages/ModuleUnavailable'
 import { OverviewPage } from '../pages/Overview'
@@ -190,13 +191,14 @@ export function Shell() {
     markNoticesRead,
     activeStore,
     activeStoreId,
+    isStorePortal,
     openStore,
     exitStore,
     currencyCode,
   } = dash
 
   const inStore = Boolean(activeStoreId && activeStore)
-  const isSuperAdmin = snapshot?.admin.roleKey === 'ADMIN'
+  const isSuperAdmin = !isStorePortal && snapshot?.admin.roleKey === 'ADMIN'
   const canSwitchBranches = isSuperAdmin || (snapshot?.pharmacies.length ?? 0) > 1
   const SUPER_ADMIN_ONLY_PAGES = new Set<PageId>([
     'pharmacies',
@@ -214,6 +216,25 @@ export function Shell() {
     typeof window !== 'undefined' &&
     (window.location.hash.startsWith('#store-login') || window.location.pathname === '/store-login'),
   )
+  const [publicStores, setPublicStores] = useState<Array<{ id: string; code: string; name: string; status: string }>>([])
+  const [selectedLoginStoreId, setSelectedLoginStoreId] = useState('')
+
+  useEffect(() => {
+    if (signedIn || !storeLoginMode) return
+    let cancelled = false
+    fetchPublicStores()
+      .then((stores) => {
+        if (cancelled) return
+        setPublicStores(stores)
+        setSelectedLoginStoreId((prev) =>
+          prev && stores.some((s) => s.id === prev) ? prev : stores[0]?.id ?? '',
+        )
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [signedIn, storeLoginMode])
 
   useEffect(() => {
     if (!signedIn || !storeLoginMode || !snapshot || activeStoreId) return
@@ -330,29 +351,46 @@ export function Shell() {
         items.push({ id: customer.id, group: 'Customers', title: customer.name, meta: customer.email, page: 'customers', search: `customer=${customer.id}` })
       }
     })
-    snapshot.pharmacies.forEach((pharmacy) => {
-      if (pharmacy.name.toLowerCase().includes(q)) {
-        items.push({ id: pharmacy.id, group: 'Stores', title: pharmacy.name, meta: pharmacy.address, page: 'pharmacies' })
-      }
-    })
+    if (isSuperAdmin) {
+      snapshot.pharmacies.forEach((pharmacy) => {
+        if (pharmacy.name.toLowerCase().includes(q)) {
+          items.push({ id: pharmacy.id, group: 'Stores', title: pharmacy.name, meta: pharmacy.address, page: 'pharmacies' })
+        }
+      })
+    }
     return items.slice(0, 12)
   }, [query, snapshot])
 
   if (!signedIn) {
+    const selectedLoginStore = publicStores.find((s) => s.id === selectedLoginStoreId)
     return (
-      <div className="signed">
+      <div className="signed" data-portal={storeLoginMode ? 'store' : 'super'}>
         <div className="signed-glow" aria-hidden="true" />
         <div className="signed-grid" aria-hidden="true" />
         <div className="signed-shell">
           <aside className="signed-hero">
-            <div className="signed-hero-mark">H</div>
-            <p className="signed-kicker">Hera Pharmacy ERP</p>
+            <div className="signed-hero-mark">{storeLoginMode ? 'S' : 'H'}</div>
+            <p className="signed-kicker">{storeLoginMode ? 'Hera Store Portal' : 'Hera Super Admin ERP'}</p>
             <h1 className="signed-brand">hera.</h1>
-            <p className="signed-lead">Manage medicines, stock, scanner verification, and every store order from one enterprise desk.</p>
+            <p className="signed-lead">
+              {storeLoginMode
+                ? 'Dedicated single-branch workspace for pharmacy managers, pharmacists, and counter staff.'
+                : 'Manage all branches, global finance, medicines, scanner verification, and operations from one desk.'}
+            </p>
             <ul className="signed-points">
-              <li>Live catalog sync to Customer &amp; Rider apps</li>
-              <li>Store-level delivery, stock &amp; purchasing control</li>
-              <li>Pharmacist verification &amp; review moderation</li>
+              {storeLoginMode ? (
+                <>
+                  <li>Locked to your assigned pharmacy branch only</li>
+                  <li>POS billing, prescriptions, stock &amp; rider dispatch</li>
+                  <li>Real-time branch shift &amp; Khata reconciliation</li>
+                </>
+              ) : (
+                <>
+                  <li>Multi-branch oversight across all Hera pharmacies</li>
+                  <li>Global accounting, Chart of Accounts &amp; tax reports</li>
+                  <li>Staff role management, audit logs &amp; app settings</li>
+                </>
+              )}
             </ul>
           </aside>
           <form
@@ -360,16 +398,68 @@ export function Shell() {
             onSubmit={(event) => {
               event.preventDefault()
               setSigningIn(true)
-              void signIn(email.trim(), password).finally(() => setSigningIn(false))
+              void signIn(
+                email.trim(),
+                password,
+                storeLoginMode
+                  ? { portalMode: 'store', storeId: selectedLoginStoreId }
+                  : { portalMode: 'admin' },
+              ).finally(() => setSigningIn(false))
             }}
           >
-            <p className="signed-card-kicker">{storeLoginMode ? 'Store Portal access' : 'Admin access'}</p>
-            <h2>{storeLoginMode ? 'Store Portal Sign In' : 'Sign in'}</h2>
+            <div className="signed-mode-tabs" role="tablist" aria-label="Portal login mode">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={!storeLoginMode}
+                className={!storeLoginMode ? 'signed-mode-tab is-active' : 'signed-mode-tab'}
+                onClick={() => {
+                  setStoreLoginMode(false)
+                  window.location.hash = '#overview'
+                }}
+              >
+                Super Admin ERP
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={storeLoginMode}
+                className={storeLoginMode ? 'signed-mode-tab is-active' : 'signed-mode-tab'}
+                onClick={() => {
+                  setStoreLoginMode(true)
+                  window.location.hash = '#store-login'
+                }}
+              >
+                Store Portal
+              </button>
+            </div>
+            <p className="signed-card-kicker">{storeLoginMode ? 'Single-branch store access' : 'Global executive access'}</p>
+            <h2>{storeLoginMode ? 'Store Portal Sign In' : 'Super Admin Sign In'}</h2>
             <p className="signed-card-sub">
               {storeLoginMode
-                ? 'Sign in with your store staff or manager account to open your pharmacy workspace.'
-                : 'Pharmacy leads and store staff use their Hera account.'}
+                ? 'Select your pharmacy branch and sign in with your branch account.'
+                : 'Sign in for full multi-branch ERP control, or use your store account.'}
             </p>
+            {storeLoginMode ? (
+              <label className="field signed-field">
+                <span>Pharmacy Branch</span>
+                <select
+                  value={selectedLoginStoreId}
+                  onChange={(event) => setSelectedLoginStoreId(event.target.value)}
+                  required
+                >
+                  {publicStores.length === 0 ? (
+                    <option value="">Loading branches…</option>
+                  ) : (
+                    publicStores.map((st) => (
+                      <option key={st.id} value={st.id}>
+                        {st.name} ({st.code})
+                      </option>
+                    ))
+                  )}
+                </select>
+              </label>
+            ) : null}
             <label className="field signed-field">
               <span>Email</span>
               <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="username" placeholder="you@hera.care" />
@@ -378,22 +468,18 @@ export function Shell() {
               <span>Password</span>
               <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" placeholder="••••••••" />
             </label>
-            <button className="signed-submit" type="submit" disabled={signingIn}>
-              {signingIn ? 'Signing in…' : storeLoginMode ? 'Open Store Workspace' : 'Continue to ERP'}
+            <button className="signed-submit" type="submit" disabled={signingIn || (storeLoginMode && !selectedLoginStoreId)}>
+              {signingIn
+                ? 'Signing in…'
+                : storeLoginMode
+                  ? `Open ${selectedLoginStore?.code || 'Store'} Portal`
+                  : 'Continue to ERP'}
             </button>
-            <p className="signed-hint">Use your Hera admin or store staff account.</p>
-            <button
-              type="button"
-              className="btn-soft mt"
-              style={{ width: '100%' }}
-              onClick={() => {
-                const next = !storeLoginMode
-                setStoreLoginMode(next)
-                window.location.hash = next ? '#store-login' : '#overview'
-              }}
-            >
-              {storeLoginMode ? 'Switch to Admin ERP login' : 'Open Store Portal login (#store-login)'}
-            </button>
+            <p className="signed-hint">
+              {storeLoginMode
+                ? 'Store Portal sessions are strictly locked to the selected branch.'
+                : 'Use your Super Admin or Store Admin account.'}
+            </p>
           </form>
         </div>
         <div className="toast-wrap" aria-live="polite">
@@ -458,7 +544,10 @@ export function Shell() {
   }
 
   return (
-    <div className={`erp-app ${sidebarCollapsed ? 'is-collapsed' : ''}`}>
+    <div
+      className={`erp-app ${sidebarCollapsed ? 'is-collapsed' : ''}`}
+      data-portal={isStorePortal ? 'store' : 'super'}
+    >
       {mobileNavOpen ? (
         <button
           type="button"
@@ -471,12 +560,14 @@ export function Shell() {
       <aside className={`erp-sidebar ${mobileNavOpen ? 'open' : ''}`} aria-label="ERP Sidebar Navigation">
         <div className="erp-brand-bar">
           <div className="erp-brand-left">
-            <div className="erp-logo-badge">H</div>
+            <div className="erp-logo-badge">
+              {isStorePortal && activeStore ? activeStore.code?.slice(0, 2) || 'ST' : 'H'}
+            </div>
             <div className="erp-brand-text">
               <strong title={activeStore ? activeStore.name : 'Hera Pharmacy'}>
                 {activeStore ? activeStore.name : 'Hera Pharmacy'}
               </strong>
-              <span>PHARMACY ERP</span>
+              <span>{isStorePortal ? `STORE PORTAL · ${activeStore?.code || 'BRANCH'}` : 'SUPER ADMIN ERP'}</span>
             </div>
           </div>
           <button
@@ -624,7 +715,7 @@ export function Shell() {
                 <span>
                   {activeStore ? activeStore.address : 'All Branches'}
                   <em className="erp-role-dot">·</em>
-                  {snapshot?.admin.role ?? 'Admin'}
+                  {isStorePortal ? 'Store Portal' : 'Super Admin'}
                 </span>
               </div>
             </div>
@@ -762,7 +853,9 @@ export function Shell() {
 
           {inStore && activeStore ? (
             <nav className="erp-store-subnav no-print" aria-label="Store workspace navigation">
-              <span className="erp-store-subnav-badge">{activeStore.code || 'STORE'} Workspace</span>
+              <span className="erp-store-subnav-badge">
+                {activeStore.code || 'STORE'} {isStorePortal ? 'Store Portal' : 'Workspace'}
+              </span>
               {(
                 [
                   ['overview', 'Store Overview', 'dashboard'],

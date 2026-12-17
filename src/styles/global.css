@@ -214,6 +214,16 @@ img { max-width: 100%; }
 .user-chip small, .muted, .sub, .card p, .control-row p, .offer p, .history small, .field span {
   color: var(--muted);
 }
+.error-text {
+  color: #b42318;
+  font-weight: 600;
+  margin: 0 0 12px;
+}
+.success-text {
+  color: #067647;
+  font-weight: 600;
+  margin: 0 0 12px;
+}
 .user-chip b { display: block; font-size: 13px; letter-spacing: -0.02em; }
 .user-chip small { display: block; font-size: 11px; }
 .user-chip svg { color: var(--muted); }
@@ -2488,16 +2498,31 @@ hr.sep { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
   min-width: 0;
   max-width: 100%;
 }
+.erp-topbar-left {
+  flex: 1 1 220px;
+  overflow: hidden;
+}
+.erp-topbar-right {
+  flex: 0 1 auto;
+}
 .erp-head-identity, .erp-store-meta {
   min-width: 0;
   max-width: 100%;
 }
+.erp-head-identity {
+  flex: 1 1 0;
+}
 .erp-store-meta strong, .erp-store-meta span {
+  display: block;
+  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-@media (min-width: 1120px) {
-  .erp-topbar, .erp-topbar-left, .erp-topbar-right {
+@media (min-width: 1360px) {
+  .erp-topbar {
+    flex-wrap: nowrap;
+  }
+  .erp-topbar-left, .erp-topbar-right {
     flex-wrap: nowrap;
   }
 }
@@ -3826,4 +3851,205 @@ hr.sep { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
   background: var(--soft);
   margin-right: 4px;
 }
+
+/* Login Portal Mode Switcher & Store Portal Theme */
+.signed-mode-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 12px;
+  background: #f1f5f9;
+  margin-bottom: 16px;
+}
+.signed-mode-tab {
+  border: 0;
+  background: transparent;
+  padding: 8px 10px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #475569;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+.signed-mode-tab.is-active {
+  background: #ffffff;
+  color: #0f172a;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.1);
+}
+.signed[data-portal="store"] .signed-hero {
+  background: linear-gradient(150deg, #064e3b 0%, #0f766e 52%, #115e59 100%);
+}
+.signed[data-portal="store"] .signed-hero-mark,
+.signed[data-portal="store"] .signed-submit {
+  background: #0f766e;
+  box-shadow: 0 10px 24px rgba(15, 118, 110, 0.25);
+}
+.erp-store-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  border-left: 4px solid #0f766e;
+  background: linear-gradient(90deg, rgba(15, 118, 110, 0.06), var(--card));
+}
+.erp-store-banner .btn-row {
+  align-items: center;
+}
+.erp-store-banner-info {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.erp-store-banner-code {
+  display: inline-grid;
+  place-items: center;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 10px;
+  border-radius: 12px;
+  background: #0f766e;
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 13px;
+  letter-spacing: 0.04em;
+}
+.signed[data-portal="store"] .signed-kicker,
+.signed[data-portal="store"] .signed-card-kicker {
+  color: #0f766e;
+}
+.signed[data-portal="store"] .signed-mode-tab.is-active {
+  color: #0f766e;
+}
+
+/* Distinct Visual Identity for Store Portal vs Super Admin */
+.erp-app[data-portal="store"] .erp-logo-badge,
+.erp-app[data-portal="store"] .erp-head-emblem {
+  background: linear-gradient(135deg, #0f766e, #0d9488);
+  color: #ffffff;
+}
+.erp-app[data-portal="store"] .erp-topbar {
+  border-bottom: 2px solid rgba(15, 118, 110, 0.28);
+}
+.erp-app[data-portal="store"] .erp-nav-top.active,
+.erp-app[data-portal="store"] .erp-sub-item.active {
+  background: rgba(15, 118, 110, 0.12);
+  color: #0f766e;
+}
+.erp-app[data-portal="store"] .erp-brand-text span {
+  color: #0f766e;
+  font-weight: 700;
+}
+.erp-app[data-portal="store"] .erp-store-subnav {
+  border-color: rgba(15, 118, 110, 0.25);
+  background: linear-gradient(90deg, rgba(15, 118, 110, 0.06), var(--card));
+}
+.erp-app[data-portal="store"] .erp-store-subnav-badge {
+  background: rgba(15, 118, 110, 0.14);
+  color: #0f766e;
+}
+[data-theme="dark"] .erp-app[data-portal="store"] .erp-nav-top.active,
+[data-theme="dark"] .erp-app[data-portal="store"] .erp-sub-item.active,
+[data-theme="dark"] .erp-app[data-portal="store"] .erp-brand-text span,
+[data-theme="dark"] .erp-app[data-portal="store"] .erp-store-subnav-badge {
+  color: #2dd4bf;
+}
+
+/* Global & Mobile Responsiveness Safeguards */
+.erp-workspace,
+.erp-main {
+  min-width: 0;
+  max-width: 100%;
+}
+.erp-main .card,
+.erp-main .panel,
+.erp-main .pharmacy-table {
+  max-width: 100%;
+  overflow-x: auto;
+}
+@media (max-width: 768px) {
+  .erp-topbar {
+    padding: 8px 10px;
+    gap: 8px;
+  }
+  .erp-topbar-left,
+  .erp-topbar-right {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .erp-search-pill kbd {
+    display: none;
+  }
+  .erp-zoom-segmented {
+    display: none;
+  }
+  .erp-store-subnav {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    white-space: nowrap;
+  }
+  .erp-store-subnav > * {
+    flex-shrink: 0;
+  }
+  .erp-kpi-grid,
+  .kpi-grid,
+  .grid-2,
+  .grid-3,
+  .grid-4,
+  .pos-grid,
+  .split {
+    grid-template-columns: 1fr !important;
+  }
+  .popover {
+    right: 8px !important;
+    left: 8px !important;
+    width: auto !important;
+    max-width: calc(100vw - 16px) !important;
+  }
+  .modal-card,
+  .modal-box {
+    width: calc(100vw - 24px) !important;
+    max-width: 100% !important;
+    max-height: 90vh;
+    overflow-y: auto;
+  }
+  .page-head,
+  .head-row,
+  .toolbar,
+  .filter-bar {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+}
+
+@media (max-width: 1023px) and (min-width: 769px) {
+  .erp-kpi-grid,
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+  .grid-3,
+  .grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
+@media (max-width: 480px) {
+  .erp-main {
+    padding: 10px;
+  }
+  .erp-h1 {
+    font-size: 20px;
+  }
+  .signed-shell {
+    padding: 12px;
+  }
+  .signed-card {
+    padding: 22px 16px;
+  }
+}
+
 

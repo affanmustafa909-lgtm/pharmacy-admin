@@ -48,16 +48,34 @@ type HistoryRow = {
   workedMs: number
 }
 
+type HoursPayload = {
+  rider: { id: string; name: string }
+  timezone: string
+  from: string
+  to: string
+  today: { date: string; workedMs: number; breakMs: number; shiftCount: number }
+  days: Array<{ date: string; workedMs: number; breakMs: number; shiftCount: number }>
+  totals: { workedMs: number; breakMs: number; shiftCount: number }
+}
+
 function minutes(ms: number) {
   return `${Math.round(ms / 60000)} min`
+}
+
+function toLocalInputValue(iso: string) {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
 export function RiderDutyPage() {
   const { activeStoreId, snapshot } = useDashboard()
   const pharmacies = snapshot?.pharmacies || []
   const storeId = activeStoreId || pharmacies[0]?.id || ''
-  const [tab, setTab] = useState<'active' | 'schedule' | 'history' | 'route'>('active')
+  const [tab, setTab] = useState<'active' | 'schedule' | 'history' | 'route' | 'hours'>('active')
   const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
   const [busy, setBusy] = useState(false)
   const [active, setActive] = useState<ActivePayload | null>(null)
   const [schedules, setSchedules] = useState<ScheduleRow[]>([])
@@ -67,8 +85,19 @@ export function RiderDutyPage() {
     rider: { name: string; online: boolean; onBreak: boolean; lastLat: number | null; lastLng: number | null }
     stops: Array<{ orderNumber: string; status: string; addressLine: string; lat: number | null; lng: number | null; hasCoords: boolean }>
   } | null>(null)
+  const [hoursRiderId, setHoursRiderId] = useState('')
+  const [hoursFrom, setHoursFrom] = useState('')
+  const [hoursTo, setHoursTo] = useState('')
+  const [hours, setHours] = useState<HoursPayload | null>(null)
 
   const [form, setForm] = useState({
+    riderId: '',
+    startsAt: '',
+    endsAt: '',
+    notes: '',
+  })
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editForm, setEditForm] = useState({
     riderId: '',
     startsAt: '',
     endsAt: '',
@@ -94,12 +123,13 @@ export function RiderDutyPage() {
         setForm((prev) => ({ ...prev, riderId: a.riders[0]!.id }))
       }
       if (!routeRiderId && a.riders[0]?.id) setRouteRiderId(a.riders[0].id)
+      if (!hoursRiderId && a.riders[0]?.id) setHoursRiderId(a.riders[0].id)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load rider duty data')
     } finally {
       setBusy(false)
     }
-  }, [storeId, form.riderId, routeRiderId])
+  }, [storeId, form.riderId, routeRiderId, hoursRiderId])
 
   useEffect(() => {
     void refresh()
@@ -110,6 +140,7 @@ export function RiderDutyPage() {
     if (!storeId) return
     setBusy(true)
     setError('')
+    setSuccess('')
     try {
       await apiFetch('/admin/rider-duty/schedules', {
         method: 'POST',
@@ -122,6 +153,7 @@ export function RiderDutyPage() {
         }),
       })
       setForm((prev) => ({ ...prev, startsAt: '', endsAt: '', notes: '' }))
+      setSuccess('Schedule created.')
       await refresh()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not create schedule')
@@ -130,13 +162,59 @@ export function RiderDutyPage() {
     }
   }
 
+  function beginEdit(schedule: ScheduleRow) {
+    if (schedule.status !== 'scheduled') {
+      setError('Only scheduled (not cancelled) rows can be edited')
+      return
+    }
+    setEditingId(schedule.id)
+    setEditForm({
+      riderId: schedule.riderId,
+      startsAt: toLocalInputValue(schedule.startsAt),
+      endsAt: toLocalInputValue(schedule.endsAt),
+      notes: schedule.notes || '',
+    })
+    setError('')
+    setSuccess('')
+  }
+
+  async function saveEdit(e: FormEvent) {
+    e.preventDefault()
+    if (!editingId) return
+    setBusy(true)
+    setError('')
+    setSuccess('')
+    try {
+      await apiFetch(`/admin/rider-duty/schedules/${encodeURIComponent(editingId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          riderId: editForm.riderId,
+          startsAt: new Date(editForm.startsAt).toISOString(),
+          endsAt: new Date(editForm.endsAt).toISOString(),
+          notes: editForm.notes,
+        }),
+      })
+      setEditingId(null)
+      setSuccess('Schedule updated.')
+      await refresh()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update schedule')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function cancelSchedule(id: string) {
     setBusy(true)
+    setError('')
+    setSuccess('')
     try {
       await apiFetch(`/admin/rider-duty/schedules/${encodeURIComponent(id)}`, {
         method: 'PATCH',
         body: JSON.stringify({ status: 'cancelled' }),
       })
+      if (editingId === id) setEditingId(null)
+      setSuccess('Schedule cancelled.')
       await refresh()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not cancel schedule')
@@ -156,6 +234,23 @@ export function RiderDutyPage() {
       setRouteProgress(payload)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load route progress')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function loadHours() {
+    if (!storeId || !hoursRiderId) return
+    setBusy(true)
+    setError('')
+    try {
+      const params = new URLSearchParams({ storeId, riderId: hoursRiderId })
+      if (hoursFrom) params.set('from', hoursFrom)
+      if (hoursTo) params.set('to', hoursTo)
+      const payload = (await apiFetch(`/admin/rider-duty/hours?${params.toString()}`)) as HoursPayload
+      setHours(payload)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not load working hours')
     } finally {
       setBusy(false)
     }
@@ -183,12 +278,14 @@ export function RiderDutyPage() {
       </div>
 
       {error ? <p className="error-text">{error}</p> : null}
+      {success ? <p className="success-text">{success}</p> : null}
 
       <div className="chip-row" style={{ marginBottom: 16 }}>
         {([
           ['active', 'Active / online'],
           ['schedule', 'Schedules'],
           ['history', 'History'],
+          ['hours', 'Working hours'],
           ['route', 'Route progress'],
         ] as const).map(([id, label]) => (
           <button
@@ -298,13 +395,76 @@ export function RiderDutyPage() {
                   </div>
                   {s.notes ? <div className="muted">{s.notes}</div> : null}
                   {s.status === 'scheduled' ? (
-                    <button type="button" className="ghost-btn" onClick={() => void cancelSchedule(s.id)}>
-                      Cancel
-                    </button>
+                    <div className="inline-fields" style={{ marginTop: 8 }}>
+                      <button type="button" className="ghost-btn" onClick={() => beginEdit(s)}>
+                        Edit
+                      </button>
+                      <button type="button" className="ghost-btn" onClick={() => void cancelSchedule(s.id)}>
+                        Cancel
+                      </button>
+                    </div>
                   ) : null}
                 </li>
               ))}
             </ul>
+            {editingId ? (
+              <form className="card-block" style={{ marginTop: 16 }} onSubmit={(e) => void saveEdit(e)}>
+                <h3>Edit schedule</h3>
+                <label>
+                  Rider
+                  <select
+                    value={editForm.riderId}
+                    onChange={(e) => setEditForm((prev) => ({ ...prev, riderId: e.target.value }))}
+                    required
+                  >
+                    {riders.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Starts
+                  <input
+                    type="datetime-local"
+                    value={editForm.startsAt}
+                    onChange={(e) => setEditForm((prev) => ({ ...prev, startsAt: e.target.value }))}
+                    required
+                  />
+                </label>
+                <label>
+                  Ends
+                  <input
+                    type="datetime-local"
+                    value={editForm.endsAt}
+                    onChange={(e) => setEditForm((prev) => ({ ...prev, endsAt: e.target.value }))}
+                    required
+                  />
+                </label>
+                <label>
+                  Notes
+                  <input
+                    value={editForm.notes}
+                    onChange={(e) => setEditForm((prev) => ({ ...prev, notes: e.target.value }))}
+                    maxLength={240}
+                  />
+                </label>
+                <div className="inline-fields">
+                  <button type="submit" className="primary-btn" disabled={busy}>
+                    Save changes
+                  </button>
+                  <button
+                    type="button"
+                    className="ghost-btn"
+                    disabled={busy}
+                    onClick={() => setEditingId(null)}
+                  >
+                    Discard
+                  </button>
+                </div>
+              </form>
+            ) : null}
           </div>
         </div>
       ) : null}
@@ -336,6 +496,54 @@ export function RiderDutyPage() {
               ))}
             </tbody>
           </table>
+        </div>
+      ) : null}
+
+      {tab === 'hours' ? (
+        <div className="card-block">
+          <h2>Working hours (Asia/Karachi)</h2>
+          <div className="inline-fields">
+            <select value={hoursRiderId} onChange={(e) => setHoursRiderId(e.target.value)}>
+              {riders.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name}
+                </option>
+              ))}
+            </select>
+            <input type="date" value={hoursFrom} onChange={(e) => setHoursFrom(e.target.value)} />
+            <input type="date" value={hoursTo} onChange={(e) => setHoursTo(e.target.value)} />
+            <button type="button" className="primary-btn" disabled={busy} onClick={() => void loadHours()}>
+              Load hours
+            </button>
+          </div>
+          {hours ? (
+            <>
+              <p className="muted">
+                {hours.rider.name} · {hours.timezone} · today {minutes(hours.today.workedMs)} worked
+                {' · '}range total {minutes(hours.totals.workedMs)}
+              </p>
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th>Worked</th>
+                    <th>Break</th>
+                    <th>Shifts</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {hours.days.map((d) => (
+                    <tr key={d.date}>
+                      <td>{d.date}</td>
+                      <td>{minutes(d.workedMs)}</td>
+                      <td>{minutes(d.breakMs)}</td>
+                      <td>{d.shiftCount}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          ) : null}
         </div>
       ) : null}
 

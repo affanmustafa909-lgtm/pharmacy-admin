@@ -72,13 +72,66 @@ export async function fetchPrivateObjectUrl(path: string) {
   return { url: URL.createObjectURL(blob), type: blob.type || '' }
 }
 
-export async function login(email: string, password: string) {
+export type PortalLock = { mode: 'store'; storeId: string }
+
+const PORTAL_LOCK_KEY = 'hera_portal_lock'
+
+export function getPortalLock(): PortalLock | null {
+  try {
+    const raw = localStorage.getItem(PORTAL_LOCK_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Partial<PortalLock>
+    if (parsed.mode === 'store' && typeof parsed.storeId === 'string' && parsed.storeId) {
+      return { mode: 'store', storeId: parsed.storeId }
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
+export function setPortalLock(lock: PortalLock | null) {
+  try {
+    if (lock) {
+      localStorage.setItem(PORTAL_LOCK_KEY, JSON.stringify(lock))
+    } else {
+      localStorage.removeItem(PORTAL_LOCK_KEY)
+    }
+  } catch {
+    /* ignore storage errors */
+  }
+}
+
+export async function fetchPublicStores(): Promise<Array<{ id: string; code: string; name: string; status: string }>> {
+  const response = await fetchWithFallback('/auth/stores', {})
+  if (!response.ok) return []
+  const payload = (await response.json()) as {
+    stores?: Array<{ id: string; code: string; name: string; status: string }>
+  }
+  return payload.stores ?? []
+}
+
+export async function login(
+  email: string,
+  password: string,
+  options?: { portalMode?: 'admin' | 'store'; storeId?: string },
+) {
   const response = await fetchWithFallback('/auth/login', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify({
+      email,
+      password,
+      ...(options?.portalMode ? { portalMode: options.portalMode } : {}),
+      ...(options?.storeId ? { storeId: options.storeId } : {}),
+    }),
   })
   const payload = (await response.json()) as { message?: string; token?: string }
   if (!response.ok || !payload.token) throw new Error(payload.message || 'Sign in failed')
+  if (options?.portalMode === 'store' && options.storeId) {
+    setPortalLock({ mode: 'store', storeId: options.storeId })
+  } else {
+    setPortalLock(null)
+  }
   setAuthToken(payload.token)
 }

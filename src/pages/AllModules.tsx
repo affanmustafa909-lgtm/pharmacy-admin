@@ -69,11 +69,11 @@ export function AllModulesPage({
 }: {
   onSelectUnavailable: (item: SidebarSubItem) => void
 }) {
-  const { go, snapshot } = useDashboard()
+  const { go, snapshot, isStorePortal } = useDashboard()
   const [query, setQuery] = useState('')
   const [filterStatus, setFilterStatus] = useState<'all' | ModuleImplementationStatus>('all')
   const [filterCategory, setFilterCategory] = useState<'all' | EcosystemCategoryId>('all')
-  const isOwner = snapshot?.admin.roleKey === 'ADMIN'
+  const isOwner = !isStorePortal && snapshot?.admin.roleKey === 'ADMIN'
 
   const visibleAll = useMemo(
     () => ALL_ECOSYSTEM_MODULES.filter((m) => !m.ownerOnly || isOwner),

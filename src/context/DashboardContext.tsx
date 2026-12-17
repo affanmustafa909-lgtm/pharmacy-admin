@@ -16,7 +16,7 @@ import {
 } from '../lib/currency'
 import { buildHash, pageFromHash, workspaceFromHash } from '../nav'
 import { createPharmacyApi, usesRemoteApi, type PharmacyAdminApi } from '../services/api'
-import { authToken, login as loginRequest, setAuthToken } from '../services/http'
+import { authToken, getPortalLock, login as loginRequest, setAuthToken, setPortalLock } from '../services/http'
 import type { AdminSnapshot, Medicine, NewMedicineInput, OrderStatus, PageId, PharmacyLocation, PrescriptionStatus, SettingsState, StoreStatus, VerifiedRxItem } from '../types'
 
 type Theme = 'light' | 'dark'
@@ -34,6 +34,7 @@ interface DashboardContextValue {
   page: PageId
   activeStoreId: string | null
   activeStore: PharmacyLocation | null
+  isStorePortal: boolean
   signedIn: boolean
   remote: boolean
   /** Active system currency — forces money labels to re-render on change. */
@@ -44,7 +45,7 @@ interface DashboardContextValue {
   exitStore: () => void
   setTheme: (theme: Theme) => void
   toggleTheme: () => void
-  signIn: (email: string, password: string) => Promise<boolean>
+  signIn: (email: string, password: string, options?: { portalMode?: 'admin' | 'store'; storeId?: string }) => Promise<boolean>
   signOut: () => void
   reload: () => Promise<AdminSnapshot | void>
   notify: (text: string) => void
@@ -135,13 +136,19 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => subscribeCurrency(() => setCurrencyCode(getCurrencyConfig().code)), [])
 
+  const portalLock = signedIn ? getPortalLock() : null
+  const isStorePortal = Boolean(snapshot && (snapshot.admin.roleKey !== 'ADMIN' || portalLock?.mode === 'store'))
+
   const visiblePharmacies = useMemo(() => {
     if (!snapshot) return []
+    if (portalLock?.mode === 'store') {
+      return snapshot.pharmacies.filter((item) => item.id === portalLock.storeId)
+    }
     if (snapshot.admin.roleKey === 'ADMIN') return snapshot.pharmacies
     const assigned = snapshot.admin.assignedStoreIds
     if (!assigned?.length) return []
     return snapshot.pharmacies.filter((item) => assigned.includes(item.id))
-  }, [snapshot])
+  }, [snapshot, portalLock?.mode, portalLock?.storeId])
 
   const filteredSnapshot = useMemo(() => {
     if (!snapshot) return null
@@ -172,6 +179,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   /** Clears the session. Used by sign out and when the token expires mid-session. */
   const expireSession = useCallback(() => {
     setAuthToken('')
+    setPortalLock(null)
     setSnapshot(null)
     setActiveStoreId(null)
     setToasts([])
@@ -322,6 +330,8 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   }, [activeStoreId, reload])
 
   const openStore = useCallback((id: string, nextPage: PageId = 'overview') => {
+    const lock = getPortalLock()
+    if (lock?.mode === 'store' && id !== lock.storeId) return
     setActiveStoreId(id)
     setPage(nextPage)
     const hash = buildHash(nextPage, '', id)
@@ -333,7 +343,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   }, [reload])
 
   const exitStore = useCallback(() => {
-    if (snapshot?.admin.roleKey !== 'ADMIN') return
+    if (isStorePortal) return
     setActiveStoreId(null)
     setPage('pharmacies')
     const hash = buildHash('pharmacies')
@@ -341,12 +351,11 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       history.pushState(null, '', hash)
       window.dispatchEvent(new Event('hashchange'))
     }
-  }, [snapshot?.admin.roleKey])
+  }, [isStorePortal])
 
   useEffect(() => {
     if (!filteredSnapshot) return
-    const isSuperAdmin = filteredSnapshot.admin.roleKey === 'ADMIN'
-    if (!isSuperAdmin) {
+    if (isStorePortal) {
       if (visiblePharmacies.length === 0) {
         if (activeStoreId !== null) setActiveStoreId(null)
         return
@@ -374,7 +383,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       const hash = buildHash(nextPage, '', id)
       if (window.location.hash !== hash) history.replaceState(null, '', hash)
     }
-  }, [filteredSnapshot, visiblePharmacies, activeStoreId])
+  }, [filteredSnapshot, visiblePharmacies, activeStoreId, isStorePortal])
 
   const run = useCallback(
     async (task: (client: PharmacyAdminApi) => Promise<void>, success: string) => {
@@ -412,6 +421,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       page,
       activeStoreId,
       activeStore,
+      isStorePortal,
       signedIn,
       remote: usesRemoteApi(),
       currencyCode,
@@ -421,9 +431,16 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       exitStore,
       setTheme: setThemeState,
       toggleTheme: () => setThemeState((current) => (current === 'light' ? 'dark' : 'light')),
-      signIn: async (email: string, password: string) => {
+      signIn: async (
+        email: string,
+        password: string,
+        options?: { portalMode?: 'admin' | 'store'; storeId?: string },
+      ) => {
         try {
-          await loginRequest(email, password)
+          await loginRequest(email, password, options)
+          if (options?.portalMode === 'store' && options.storeId) {
+            setActiveStoreId(options.storeId)
+          }
           setError('')
           setLoading(true)
           setSignedIn(true)
