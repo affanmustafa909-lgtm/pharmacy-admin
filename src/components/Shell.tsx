@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ComponentType } from 'react'
+import { Component, lazy, Suspense, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   ArrowLeft,
@@ -30,6 +30,7 @@ import { ERP_SIDEBAR_GROUPS, type SidebarSubItem } from '../erpNav'
 import { expiryState } from '../lib/expiry-Status'
 import { money } from '../lib/format'
 import { fetchPublicStores } from '../services/http'
+import { setOnlineHint } from '../services/offlineCache'
 import type { PageId } from '../types'
 import { ModuleUnavailablePage } from '../pages/ModuleUnavailable'
 import { OverviewPage } from '../pages/Overview'
@@ -140,6 +141,44 @@ function findUnavailableByHash(hash: string): SidebarSubItem | null {
 
 type Panel = 'notices' | 'activity' | 'user' | 'search' | 'branches' | 'runtime' | null
 
+class PageErrorBoundary extends Component<
+  { pageKey: string; onReturnOverview: () => void; children: ReactNode },
+  { hasError: boolean; message: string }
+> {
+  state = { hasError: false, message: '' }
+
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error?.message || 'Could not load this page' }
+  }
+
+  componentDidUpdate(prevProps: { pageKey: string }) {
+    if (prevProps.pageKey !== this.props.pageKey && this.state.hasError) {
+      this.setState({ hasError: false, message: '' })
+    }
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="card">
+          <h2>Page Unavailable Offline</h2>
+          <p className="sub">
+            {!navigator.onLine
+              ? 'This module bundle was not opened while online. Reconnect to load it, or return to a cached module.'
+              : this.state.message}
+          </p>
+          <div className="btn-row mt">
+            <button type="button" className="btn" onClick={this.props.onReturnOverview}>
+              Return to Overview
+            </button>
+          </div>
+        </div>
+      )
+    }
+    return this.props.children
+  }
+}
+
 export function Shell() {
   const dash = useDashboard()
   const [panel, setPanel] = useState<Panel>(null)
@@ -192,6 +231,7 @@ export function Shell() {
     activeStore,
     activeStoreId,
     isStorePortal,
+    cacheStatus,
     openStore,
     exitStore,
     currencyCode,
@@ -246,8 +286,14 @@ export function Shell() {
   }, [activeStoreId, openStore, signedIn, snapshot, storeLoginMode])
 
   useEffect(() => {
-    const onOnline = () => setOnline(true)
-    const onOffline = () => setOnline(false)
+    const onOnline = () => {
+      setOnline(true)
+      setOnlineHint(true)
+    }
+    const onOffline = () => {
+      setOnline(false)
+      setOnlineHint(false)
+    }
     window.addEventListener('online', onOnline)
     window.addEventListener('offline', onOffline)
     return () => {
@@ -688,7 +734,15 @@ export function Shell() {
             <span className={`erp-status-dot ${online && !error ? 'online' : 'offline'}`} />
             <strong>{online && !error ? 'Online' : error ? 'Sync paused' : 'Offline'}</strong>
             <span className="erp-sys-sep">·</span>
-            <span className="erp-sys-meta">{loading ? 'Syncing…' : 'Live'}</span>
+            <span className="erp-sys-meta">
+              {!online || cacheStatus.servingCachedOffline
+                ? 'Offline (Cached)'
+                : loading || cacheStatus.syncing
+                  ? 'Syncing…'
+                  : cacheStatus.lastSyncAt
+                    ? `Synced ${new Date(cacheStatus.lastSyncAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                    : 'Live'}
+            </span>
           </div>
         </div>
       </aside>
@@ -758,9 +812,22 @@ export function Shell() {
             )}
 
             <div className="erp-utility-capsule">
-              <span className={`erp-live-pill ${online ? 'ok' : 'warn'}`} title={online ? 'Backend API connected' : 'Offline'}>
+              <span
+                className={`erp-live-pill ${online && !cacheStatus.servingCachedOffline ? 'ok' : 'warn'}`}
+                title={
+                  cacheStatus.lastSyncAt
+                    ? `${online && !cacheStatus.servingCachedOffline ? 'Connected' : 'Offline — showing cached data'} · Last synced ${new Date(cacheStatus.lastSyncAt).toLocaleTimeString()}`
+                    : online
+                      ? 'Backend API connected'
+                      : 'Offline — showing cached data'
+                }
+              >
                 <span className="erp-live-dot" />
-                {online ? 'Live' : 'Offline'}
+                {!online || cacheStatus.servingCachedOffline
+                  ? 'Offline · Cached'
+                  : cacheStatus.syncing
+                    ? 'Syncing…'
+                    : 'Live'}
               </span>
 
               <span className="erp-capsule-sep" />
@@ -851,6 +918,17 @@ export function Shell() {
             </div>
           ) : null}
 
+          {!online || cacheStatus.servingCachedOffline ? (
+            <div className="erp-offline-banner no-print" role="status">
+              <span>
+                <strong>Offline mode</strong> — displaying previously cached real data
+                {cacheStatus.lastSyncAt
+                  ? ` (last synced ${new Date(cacheStatus.lastSyncAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})`
+                  : ''}. Changes require an internet connection.
+              </span>
+            </div>
+          ) : null}
+
           {inStore && activeStore ? (
             <nav className="erp-store-subnav no-print" aria-label="Store workspace navigation">
               <span className="erp-store-subnav-badge">
@@ -907,6 +985,10 @@ export function Shell() {
               <div className="skeleton mt" style={{ height: 240, width: '100%' }} />
             </div>
           ) : snapshot ? (
+            <PageErrorBoundary
+              pageKey={`${viewMode}:${page}:${activeStoreId ?? ''}`}
+              onReturnOverview={() => navigateToPage('overview', 'dashboard')}
+            >
             <Suspense
               fallback={
                 <div className="card">
@@ -956,6 +1038,7 @@ export function Shell() {
                   <Page />
               )}
             </Suspense>
+            </PageErrorBoundary>
           ) : null}
           </main>
 

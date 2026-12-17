@@ -8,7 +8,8 @@ import { money } from '../lib/format'
 import { normalizeExpiry } from '../lib/expiry'
 import { expiryLabel, expiryState, formatExpiry } from '../lib/expiry-Status'
 import { hashQuery } from '../nav'
-import { API_BASE, apiFetch } from '../services/http'
+import { API_BASE, apiFetch, prefetchGet } from '../services/http'
+import type { Medicine } from '../types'
 
 type FormulaAlternative = {
   id: string
@@ -290,6 +291,15 @@ export function MedicinesPage() {
   const [newCategoryName, setNewCategoryName] = useState('')
   const [newCompanyName, setNewCompanyName] = useState('')
   const [stockFilter, setStockFilter] = useState<'all' | 'in_stock' | 'low' | 'out' | 'expiring' | 'expired'>('all')
+  const [sortBy, setSortBy] = useState<'name_asc' | 'name_desc' | 'stock_asc' | 'stock_desc' | 'price_asc' | 'price_desc'>('name_asc')
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState<25 | 50 | 100>(25)
+  const [pagedItems, setPagedItems] = useState<Medicine[]>([])
+  const [totalCount, setTotalCount] = useState(0)
+  const [totalPages, setTotalPages] = useState(1)
+  const [pageLoading, setPageLoading] = useState(false)
+  const [pageError, setPageError] = useState('')
+  const [refreshTick, setRefreshTick] = useState(0)
   const [formulaAlts, setFormulaAlts] = useState<FormulaAlternative[]>([])
   const [formulaLoading, setFormulaLoading] = useState(false)
   const [formulaError, setFormulaError] = useState('')
@@ -298,27 +308,64 @@ export function MedicinesPage() {
   const [formulaName, setFormulaName] = useState('')
   const editing = editingId !== null
 
-  const medicines = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    return allMedicines.filter((item) => {
-      if (storeFilter !== 'all' && item.storeId !== storeFilter) return false
-      if (categoryFilter !== 'all' && item.category !== categoryFilter) return false
-      if (companyFilter !== 'all') {
-        const companyLabel = (item.companyName || item.brand || '').toLowerCase()
-        if (companyLabel !== companyFilter.toLowerCase()) return false
-      }
-      const outOfStock = item.stock <= 0
-      const low = item.lowStockAlerts && item.stock > 0 && item.stock <= threshold
-      if (stockFilter === 'out' && !outOfStock) return false
-      if (stockFilter === 'low' && !low) return false
-      if (stockFilter === 'in_stock' && outOfStock) return false
-      const expState = alertState(item)
-      if (stockFilter === 'expiring' && expState !== 'soon') return false
-      if (stockFilter === 'expired' && expState !== 'expired') return false
-      if (!q) return true
-      return `${item.name} ${item.genericName ?? ''} ${item.sku} ${item.barcode ?? ''} ${item.brand} ${item.companyName ?? ''} ${item.category} ${item.batch ?? ''}`.toLowerCase().includes(q)
-    })
-  }, [allMedicines, storeFilter, search, stockFilter, threshold, categoryFilter, companyFilter])
+  const buildProductsQuery = useMemo(() => {
+    return (targetPage: number) => {
+      const params = new URLSearchParams({
+        page: String(targetPage),
+        pageSize: String(pageSize),
+        sort: sortBy,
+      })
+      if (storeFilter !== 'all') params.set('storeId', storeFilter)
+      if (categoryFilter !== 'all') params.set('category', categoryFilter)
+      if (companyFilter !== 'all') params.set('company', companyFilter)
+      if (stockFilter !== 'all') params.set('stockFilter', stockFilter)
+      if (search.trim()) params.set('q', search.trim())
+      return `/admin/products?${params.toString()}`
+    }
+  }, [pageSize, sortBy, storeFilter, categoryFilter, companyFilter, stockFilter, search])
+
+  useEffect(() => {
+    setPage(1)
+  }, [storeFilter, categoryFilter, companyFilter, stockFilter, search, sortBy, pageSize])
+
+  useEffect(() => {
+    let cancel = false
+    setPageLoading(true)
+    setPageError('')
+    const path = buildProductsQuery(page)
+    void apiFetch(path)
+      .then((payload) => {
+        if (cancel) return
+        const res = payload as {
+          items?: Medicine[]
+          total?: number
+          pages?: number
+          page?: number
+        }
+        const items = res.items ?? []
+        const pages = Math.max(1, res.pages ?? 1)
+        setPagedItems(items)
+        setTotalCount(res.total ?? items.length)
+        setTotalPages(pages)
+        setPageError('')
+        if (page < pages) {
+          void prefetchGet(buildProductsQuery(page + 1))
+        }
+      })
+      .catch((err: unknown) => {
+        if (cancel) return
+        setPagedItems([])
+        setPageError(err instanceof Error ? err.message : 'Could not load medicines')
+      })
+      .finally(() => {
+        if (!cancel) setPageLoading(false)
+      })
+    return () => {
+      cancel = true
+    }
+  }, [buildProductsQuery, page, refreshTick])
+
+  const medicines = pagedItems
 
   const index = Math.max(0, medicines.findIndex((item) => item.id === selectedId))
   const medicine = medicines.find((item) => item.id === selectedId) ?? medicines[0]
@@ -461,7 +508,7 @@ export function MedicinesPage() {
 
   function openEdit(targetId?: string) {
     const target = targetId
-      ? allMedicines.find((item) => item.id === targetId)
+      ? medicines.find((item) => item.id === targetId) ?? allMedicines.find((item) => item.id === targetId)
       : medicine
     if (!target) return
     const iso = expiryToIso(target.expiry)
@@ -684,7 +731,7 @@ export function MedicinesPage() {
           {medicine ? <button className="btn-soft" type="button" onClick={() => openEdit(medicine.id)}><Pencil size={15} /> Edit / Update</button> : null}
           {medicine ? <button className="btn-soft" type="button" onClick={() => setImageEditOpen(true)}><ImagePlus size={15} /> Edit pic</button> : null}
           {medicine ? <button className="btn-soft" type="button" onClick={() => setRestockOpen(true)}><PackagePlus size={15} /> Restock</button> : null}
-          {medicine ? <button className="btn-soft" type="button" onClick={() => { void deactivateMedicine(medicine.id) }}><Pause size={15} /> Deactivate</button> : null}
+          {medicine ? <button className="btn-soft" type="button" onClick={() => { void deactivateMedicine(medicine.id).then(() => setRefreshTick((t) => t + 1)) }}><Pause size={15} /> Deactivate</button> : null}
           {medicine ? <button className="btn-soft" type="button" onClick={() => setConfirmDelete(true)}><Trash2 size={15} /> Delete</button> : null}
           <button className="btn-dark" type="button" onClick={openNew}><Plus size={16} /> New medicine</button>
         </div>
@@ -709,6 +756,19 @@ export function MedicinesPage() {
             <option key={name} value={name}>{name}</option>
           ))}
         </select>
+        <select
+          className="select"
+          value={sortBy}
+          onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+          aria-label="Sort medicines"
+        >
+          <option value="name_asc">Name (A–Z)</option>
+          <option value="name_desc">Name (Z–A)</option>
+          <option value="stock_asc">Stock (Low–High)</option>
+          <option value="stock_desc">Stock (High–Low)</option>
+          <option value="price_asc">Price (Low–High)</option>
+          <option value="price_desc">Price (High–Low)</option>
+        </select>
         <div className="inline-actions">
           {(['all', 'in_stock', 'low', 'out', 'expiring', 'expired'] as const).map((filter) => (
             <button key={filter} className={stockFilter === filter ? 'chip is-on' : 'chip'} type="button" onClick={() => setStockFilter(filter)}>
@@ -717,7 +777,7 @@ export function MedicinesPage() {
           ))}
         </div>
         <span className="count-pill">
-          {medicines.length} shown
+          {medicines.length} on page · {totalCount} total
           {low.length ? ` · ${low.length} low` : ''}
           {expiredCount ? ` · ${expiredCount} expired` : ''}
           {expiringCount ? ` · ${expiringCount} expiring` : ''}
@@ -855,10 +915,33 @@ export function MedicinesPage() {
       <section className="card" style={{ marginBottom: 16 }}>
         <div className="block-head">
           <h2>All products</h2>
-          <span className="count-pill">{medicines.length} total</span>
+          <div className="btn-row" style={{ alignItems: 'center' }}>
+            <select
+              className="select"
+              value={pageSize}
+              onChange={(e) => setPageSize(Number(e.target.value) as 25 | 50 | 100)}
+              aria-label="Records per page"
+            >
+              <option value={25}>25 / page</option>
+              <option value={50}>50 / page</option>
+              <option value={100}>100 / page</option>
+            </select>
+            <span className="count-pill">
+              Page {page} of {totalPages} · {totalCount} total
+            </span>
+          </div>
         </div>
-        {medicines.length === 0 ? (
-          <div className="empty">No medicines match. Add one or clear the search.</div>
+        {pageError ? (
+          <div className="error-banner" role="alert" style={{ marginBottom: 12 }}>
+            {pageError}
+          </div>
+        ) : null}
+        {pageLoading && medicines.length === 0 ? (
+          <div className="empty">Loading medicines…</div>
+        ) : medicines.length === 0 ? (
+          <div className="empty">
+            {pageError ? 'This page could not be loaded.' : 'No medicines match. Add one or clear the search.'}
+          </div>
         ) : (
           <div className="table-wrap">
             <table>
@@ -933,7 +1016,7 @@ export function MedicinesPage() {
                       <div className="btn-row" onClick={(event) => event.stopPropagation()}>
                         <button className="btn-soft" type="button" onClick={() => openEdit(item.id)}><Pencil size={14} /> Edit</button>
                         <button className="btn-soft" type="button" onClick={() => { selectMedicine(item.id); setRestockOpen(true) }}><PackagePlus size={14} /> Restock</button>
-                        <button className="btn-soft" type="button" onClick={() => void deactivateMedicine(item.id)}><Pause size={14} /> Deactivate</button>
+                        <button className="btn-soft" type="button" onClick={() => void deactivateMedicine(item.id).then(() => setRefreshTick((t) => t + 1))}><Pause size={14} /> Deactivate</button>
                       </div>
                     </td>
                   </tr>
@@ -942,6 +1025,29 @@ export function MedicinesPage() {
             </table>
           </div>
         )}
+        <div className="btn-row" style={{ justifyContent: 'space-between', alignItems: 'center', marginTop: 12 }}>
+          <span className="sub">
+            Showing page {page} of {totalPages} ({totalCount} total medicines)
+          </span>
+          <div className="btn-row">
+            <button
+              className="btn-soft"
+              type="button"
+              disabled={page <= 1 || pageLoading}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+            >
+              Previous
+            </button>
+            <button
+              className="btn-soft"
+              type="button"
+              disabled={page >= totalPages || pageLoading}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+            >
+              Next
+            </button>
+          </div>
+        </div>
       </section>
 
       {medicine ? <section className="manage-grid">

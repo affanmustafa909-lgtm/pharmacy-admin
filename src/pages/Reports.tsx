@@ -4,7 +4,7 @@ import { SalesChart } from '../components/SalesChart'
 import { useDashboard } from '../context/DashboardContext'
 import { EXPIRY_SOON_DAYS, expiryState } from '../lib/expiry-Status'
 import { formatWhen, money } from '../lib/format'
-import { apiFetch } from '../services/http'
+import { apiFetch, prefetchGet } from '../services/http'
 
 const RANGES = [
   { id: 3, label: '3 months' },
@@ -185,6 +185,12 @@ export function ReportsPage() {
         setSummary(result.summary)
         setTruncated(Boolean(result.truncated))
         setReportError('')
+        if (result.total > 50) {
+          const nextParams = new URLSearchParams(filters)
+          nextParams.set('pageSize', '50')
+          nextParams.set('page', '2')
+          void prefetchGet(`/admin/reports?${nextParams.toString()}`)
+        }
       })
       .catch((error: unknown) => {
         if (cancel) return

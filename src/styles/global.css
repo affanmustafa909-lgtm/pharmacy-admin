@@ -3852,6 +3852,24 @@ hr.sep { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
   margin-right: 4px;
 }
 
+.erp-offline-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(217, 119, 6, 0.35);
+  background: rgba(245, 158, 11, 0.1);
+  color: #92400e;
+  font-size: 12.5px;
+}
+[data-theme="dark"] .erp-offline-banner {
+  color: #fcd34d;
+  background: rgba(245, 158, 11, 0.14);
+}
+
 /* Login Portal Mode Switcher & Store Portal Theme */
 .signed-mode-tabs {
   display: grid;

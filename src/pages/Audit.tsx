@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useDashboard } from '../context/DashboardContext'
 import { formatWhen } from '../lib/format'
-import { apiFetch } from '../services/http'
+import { apiFetch, prefetchGet } from '../services/http'
 
 interface AuditItem {
   id: string
@@ -55,8 +55,14 @@ export function AuditPage() {
         if (cancel) return
         const res = payload as { items: AuditItem[]; total?: number }
         setItems(res.items)
-        setTotal(res.total ?? res.items.length)
+        const nextTotal = res.total ?? res.items.length
+        setTotal(nextTotal)
         setError('')
+        if (page * limit < nextTotal) {
+          const nextParams = new URLSearchParams(params)
+          nextParams.set('page', String(page + 1))
+          void prefetchGet(`/admin/audit-log?${nextParams.toString()}`)
+        }
       })
       .catch((err: unknown) => {
         if (cancel) return
